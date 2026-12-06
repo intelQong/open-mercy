@@ -84,15 +84,7 @@
            link can never succeed — offer escape hatches instead of a retry trap. -->
       <div v-if="roomEnded" class="room-ended-card" role="alert">
         <h2 class="room-ended-title">THIS ROOM HAS ENDED</h2>
-        <p class="room-ended-sub">Rooms close when everyone leaves. Start a fresh one or jump into a live match.</p>
-        <div class="room-ended-actions">
-          <Button variant="primary" size="md" block :disabled="mpStore.loading" @click="handleCreateGame">
-            {{ mpStore.loading ? 'CREATING...' : 'CREATE A NEW ROOM' }}
-          </Button>
-          <Button variant="secondary" size="md" block :disabled="mpStore.loading" @click="handleTakeSeat">
-            JOIN A PUBLIC TABLE
-          </Button>
-        </div>
+        <p class="room-ended-sub">Rooms close when everyone leaves. Make a new one below.</p>
       </div>
       <div v-else-if="friendlyError" class="error-banner">
         {{ friendlyError }}
@@ -100,127 +92,13 @@
 
       <!-- No active game — focused entry view with one primary CTA -->
       <div v-if="!mpStore.currentGame" class="lobby-entry">
-        <h1 class="entry-heading">HOW DO YOU WANT TO PLAY?</h1>
-
-        <!-- The daily loop: the deal is the reason to play today, the board is
-             the reason to come back tomorrow. Deliberately flat siblings
-             rather than per-column wrappers — the desktop grid places each
-             card into a shared row, and that shared row is what lines the card
-             borders up across both columns. -->
-        <div class="daily-card" :class="{ done: !!dailyRecord }">
-          <div class="daily-head">
-            <span class="daily-title">TODAY'S DEAL</span>
-            <span class="daily-date">{{ dailyDateLabel }}</span>
-          </div>
-          <div
-            v-if="retention.effectiveStreak > 0"
-            class="streak-chip"
-            :class="{ 'at-risk': !retention.playedToday }"
-            role="status"
-          >
-            <Flame class="streak-flame" :stroke-width="2" aria-hidden="true" />
-            <span class="streak-count">{{ retention.effectiveStreak }}-day streak</span>
-            <span v-if="retention.shieldHolding" class="streak-state streak-state--warn">
-              <Shield :size="14" :stroke-width="2" aria-hidden="true" />
-              Your shield is holding it. Play today
-            </span>
-            <span v-else-if="!retention.playedToday" class="streak-state streak-state--warn">Play today to keep it</span>
-            <span v-else-if="retention.shieldReady && retention.effectiveStreak >= 2" class="streak-state" title="Covers one missed day, once a week">
-              <Shield :size="14" :stroke-width="2" aria-hidden="true" />
-              Shield ready
-            </span>
-          </div>
-          <template v-if="!dailyRecord">
-            <p class="daily-desc">The same shuffle for every player in the world. One scored attempt.</p>
-            <Button variant="secondary" size="md" block class="daily-play" @click="$emit('playDaily')">
-              {{ dailyInProgress ? 'CONTINUE' : 'PLAY' }}
-            </Button>
-          </template>
-          <template v-else>
-            <template v-if="dailyRecord.result === 'won'">
-              <p class="daily-desc daily-result">
-                Cleared in {{ dailyRecord.turns }} moves
-                <span v-if="dailyPercentile">- top {{ dailyPercentile }}% today.</span>
-                <span v-else>- new deal tomorrow.</span>
-              </p>
-              <Button v-if="authStore.profile?.share_code" variant="ghost" size="sm" block @click="sendDailyDare">
-                <component :is="dareSent ? Check : Send" :size="16" :stroke-width="2" aria-hidden="true" />
-                {{ dareSent === 'copied' ? 'COPIED' : dareSent === 'shared' ? 'SENT' : 'SEND DARE' }}
-              </Button>
-            </template>
-            <template v-else>
-              <p class="daily-desc daily-result">
-                {{ dailyRecord.result === 'eliminated' ? 'Mercy got you today.' : 'Lost today.' }}
-                Replay the deal for practice. Your score stays.
-              </p>
-              <Button variant="secondary" size="md" block class="daily-play" @click="$emit('replayDaily', dailyRecord.date)">
-                REPLAY THE DEAL
-              </Button>
-              <!-- One button per card: the dare is the quiet second action here. -->
-              <button v-if="authStore.profile?.share_code" class="lb-link daily-dare-link" type="button" @click="sendDailyDare">
-                <component :is="dareSent ? Check : Send" :size="14" :stroke-width="2" aria-hidden="true" />
-                {{ dareSent === 'copied' ? 'Copied. Paste it to a friend.' : dareSent === 'shared' ? 'Sent' : 'Dare a friend with these cards' }}
-              </button>
-            </template>
-          </template>
-        </div>
-
-        <!-- Feature-detected the same way the leaderboard link always was:
-             absent until the definer SQL is installed. -->
-        <div v-if="lb.available.value" class="board-card">
-          <div class="board-head">
-            <span class="board-title">Today's top</span>
-            <span v-if="dailyPlayerCount" class="board-count">{{ dailyPlayerCount }} played</span>
-          </div>
-          <ol v-if="lb.daily.value.length" class="board-list">
-            <li
-              v-for="row in lb.daily.value.slice(0, 5)"
-              :key="row.rank"
-              class="board-row"
-              :class="{ mine: row.is_me }"
-            >
-              <span class="board-rank">{{ row.rank }}</span>
-              <Avatar
-                :uid="row.user_id"
-                :name="row.username"
-                :size="24"
-                :badge="dailyBadgeFor(row)?.badge"
-                :points="dailyBadgeFor(row)?.points"
-                :progress="dailyBadgeFor(row)?.progress"
-                :presence="row.user_id ? presence[row.user_id] ?? null : undefined"
-                badge-link
-                class="board-badge"
-              />
-              <!-- share_code only exists once the v2 SQL is installed, so the
-                   name falls back to plain text rather than a dead button. -->
-              <component
-                :is="row.share_code ? 'button' : 'span'"
-                class="board-name"
-                :class="{ clickable: !!row.share_code }"
-                @click="openProfile(row)"
-              >
-                {{ row.username }}
-              </component>
-              <span v-if="flagEmoji(row.country)" class="board-flag" :title="row.country ?? ''">{{ flagEmoji(row.country) }}</span>
-              <span
-                class="board-metric"
-                :class="row.result === 'won' ? 'board-metric--won' : 'board-metric--out'"
-              >
-                {{ row.result === 'won' ? `${row.effort} moves` : row.result === 'eliminated' ? 'Eliminated' : 'Lost' }}
-              </span>
-            </li>
-          </ol>
-          <p v-else class="board-empty">No scores yet today. Be the first on the board.</p>
-          <p v-if="myDailyRank" class="board-mine">{{ myDailyRank }}</p>
-          <button class="lb-link" @click="openLeaderboard">Full leaderboard <ArrowRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
-        </div>
+        <h1 class="entry-heading">PLAY WITH FRIENDS</h1>
 
         <!-- Play with friends: a private room with a code. The rules choice
              lives inside the same card, above the button that consumes it.
              Flat children on purpose: a phone stacks them in this order, a
              wide screen moves the picker up beside the eyebrow. -->
         <div class="create-card">
-          <span class="create-eyebrow">PLAY WITH FRIENDS</span>
           <p class="create-note">A private room with a code to share. It starts when you say.</p>
           <div class="mode-pills">
             <button class="mode-pill" :class="{ active: selectedRuleset === 'classic' }" @click="selectedRuleset = 'classic'">CLASSIC</button>
@@ -251,16 +129,8 @@
           </Button>
         </div>
 
-        <PublicTableCard
-          class="public-table"
-          :view="tableView"
-          :online="{ show: online.show.value, count: online.count.value }"
-          :loading="mpStore.loading"
-          @take-seat="handleTakeSeat"
-        />
-
-        <!-- Other ways in: a friend's code, or the bot ladder. -->
-        <div class="mode-list" role="group" aria-label="Other ways to play">
+        <!-- The other way in: a friend's code. -->
+        <div class="mode-list" role="group" aria-label="Join a room">
           <button class="mode-item" @click="showJoinModal = true">
             <span class="mode-glyph mode-glyph--cyan"><Hash :size="16" :stroke-width="2" aria-hidden="true" /></span>
             <span class="mode-text">
@@ -269,39 +139,8 @@
             </span>
             <ChevronRight class="mode-chev" :size="16" aria-hidden="true" />
           </button>
-          <button class="mode-item" @click="$emit('playLocal', selectedStackingMode)">
-            <span class="mode-glyph mode-glyph--dim"><Bot :size="16" :stroke-width="2" aria-hidden="true" /></span>
-            <span class="mode-text">
-              <span class="mode-name">Play vs bot</span>
-              <span class="mode-hint">
-                {{ ladderHint }}
-                <span class="mode-help" role="img" :aria-label="LADDER_EXPLAINER">
-                  <HelpCircle :size="14" :stroke-width="2" />
-                  <!-- aria-hidden: the concise aria-label above is what gets
-                       read, or the whole panel would be appended to the row's
-                       accessible name. -->
-                  <span class="mode-tip" aria-hidden="true">
-                    <strong class="mode-tip-title">The ladder</strong>
-                    Eight opponents, easiest to hardest. Each plays its own way -
-                    Vera hoards wilds, Kobra stacks every draw she holds. Beat one
-                    to unlock the next.
-                  </span>
-                </span>
-              </span>
-            </span>
-          </button>
         </div>
 
-        <!-- Guest investment hook: streaks and scores die with the guest
-             session — the moment they have something to lose is the moment
-             an account makes sense. -->
-        <button
-          v-if="authStore.isAnonymous && (retention.effectiveStreak > 1 || dailyRecord)"
-          class="streak-keep-link"
-          @click="upgradeAccount"
-        >
-          Your streak and scores live on this guest session - create an account to keep them
-        </button>
       </div>
 
       <!-- Every room waits at the 3D table. A browser that cannot draw it keeps
@@ -479,7 +318,7 @@
           <Transition name="tip-fade" mode="out-in">
             <p v-if="soloWaiting" :key="tipIndex" class="solo-tip">
               <span class="solo-tip-tag">WHILE YOU WAIT</span>
-              {{ WAIT_TIPS[tipIndex] }}
+              {{ WAIT_TIPS[tipIndex % WAIT_TIPS.length] }}
             </p>
           </Transition>
         </section>
@@ -510,22 +349,6 @@
           <!-- Pull people you already know into the seat that is open. -->
           <InviteFriends />
 
-          <!-- Alone, but people are waiting elsewhere: offer the fullest room
-               rather than making "leave" or "play a bot" the only ways out. -->
-          <button
-            v-if="rescueTable"
-            class="rescue-row"
-            type="button"
-            :disabled="mpStore.loading"
-            @click="joinRescueTable"
-          >
-            <Users class="rescue-glyph" :size="14" :stroke-width="2" aria-hidden="true" />
-            <span class="rescue-text">
-              {{ rescueTable.players === 1 ? '1 player is' : `${rescueTable.players} players are` }}
-              waiting in another room
-            </span>
-            <span class="rescue-cta">JOIN THEM</span>
-          </button>
           <div class="waiting-escape">
             <button class="leave-link" @click="showLeaveConfirm = true">LEAVE ROOM</button>
             <span class="waiting-sep">·</span>
@@ -616,29 +439,17 @@
 
     </Teleport>
 
-    <SiteFooter />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
-import { ArrowRight, Bot, Check, ChevronDown, ChevronRight, Copy, Flame, Hash, HelpCircle, Menu as MenuIcon, Pencil, Send, Share2, Shield, Users, Volume1, VolumeX, X } from 'lucide-vue-next'
-import { useRetentionStore } from '../stores/retentionStore'
-import {
-    getDailyRecord, fetchServerDailyRecord, loadDailyProgress,
-} from '../utils/dailyChallenge'
-import { dareLink, dareMessage, runOf, sendText } from '../utils/dailyDare'
-import { localDateString } from '../utils/seededRng'
-import { useLobbyBoard } from '../composables/useLeaderboard'
-import { flagEmoji } from '../utils/country'
-import { useLiveTables } from '../composables/useLiveTables'
-import { useOnlineCount } from '../composables/useOnlineCount'
+import { CREATE_AFTER_SIGNIN } from '../utils/landingIntent'
+import { Check, ChevronDown, ChevronRight, Copy, Hash, Menu as MenuIcon, Pencil, Share2, Volume1, VolumeX, X } from 'lucide-vue-next'
 import { useSocialStore } from '../stores/socialStore'
-import { usePresence } from '../composables/usePresence'
 import InviteFriends from './InviteFriends.vue'
 import WhatsNew from './WhatsNew.vue'
 import AnnouncementChip from './AnnouncementChip.vue'
-import PublicTableCard from './PublicTableCard.vue'
 // The 3D table is its own chunk: three.js loads only when a room opens.
 // A chunk that fails to load (a deploy since page load, a dropped connection)
 // falls back to the list, the same as a browser that cannot draw the table.
@@ -646,10 +457,8 @@ const TableLounge = defineAsyncComponent({
   loader: () => import('./TableLounge.vue').then((m) => { loungeLoaded.value = true; return m }),
   onError: (_err, _retry, fail) => { loungeFailed.value = true; fail() },
 })
-import { publicTableView, PUBLIC_TABLE_RULES } from '../utils/publicTable'
 import { openAccountModal } from '../composables/useAccountModal'
 import { useWhatsNew } from '../composables/useWhatsNew'
-import { nextBot, ladderProgress, isLadderComplete } from '../utils/botLadder'
 import { currentRoute, navigate, routePath } from '../utils/routes'
 import { enterRoomUrl } from '../composables/useRoomUrl'
 import { track } from '../utils/analytics'
@@ -664,7 +473,6 @@ import { useMultiplayerStore } from '../stores/multiplayerStore'
 import { useVoiceStore } from '../stores/voiceStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useGameStore } from '../stores/gameStore'
-import SiteFooter from './SiteFooter.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import Button from './ui/Button.vue'
 import VoiceMicCluster from './game/VoiceMicCluster.vue'
@@ -680,65 +488,6 @@ const emit = defineEmits<{
 
 const authStore = useAuthStore()
 const mpStore = useMultiplayerStore()
-const retention = useRetentionStore()
-
-// Re-read on every mount: the lobby unmounts while the daily game plays, so
-// returning from it always shows the fresh done state.
-const dailyRecord = ref(getDailyRecord())
-const dailyInProgress = loadDailyProgress() !== null
-// The local record is per device. When it is missing but the player is signed
-// in, ask the server before offering PLAY — otherwise a phone-then-laptop
-// player starts a run the unique index will refuse to score.
-onMounted(async () => {
-    if (dailyRecord.value || !authStore.user?.id) return
-    const remote = await fetchServerDailyRecord(authStore.user.id, localDateString())
-    if (remote) dailyRecord.value = remote
-})
-
-const dailyPercentile = computed(() => {
-    const ctx = lb.dailyContext.value
-    if (!ctx?.my_rank || !ctx.total_players) return null
-    return Math.max(1, Math.ceil((ctx.my_rank / ctx.total_players) * 100))
-})
-
-// The dare replaces sharing the result: the message carries the score and a
-// link that deals the friend the same cards.
-const dareSent = ref<'shared' | 'copied' | null>(null)
-async function sendDailyDare() {
-    const rec = dailyRecord.value
-    const code = authStore.profile?.share_code
-    if (!rec || !code) return
-    dareSent.value = await sendText(`${dareMessage(runOf(rec))}\n${dareLink(code, rec.date)}`)
-    if (dareSent.value) track('dare_sent', { from: 'lobby', method: dareSent.value })
-}
-
-const dailyDateLabel = new Date()
-  .toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-  .toUpperCase()
-
-const lb = useLobbyBoard()
-
-const dailyPlayerCount = computed(() => lb.dailyContext.value?.total_players ?? 0)
-
-// Only worth saying once the viewer is actually on the board — a rank of null
-// means they haven't played today, which the deal card above already says.
-const myDailyRank = computed(() => {
-  const ctx = lb.dailyContext.value
-  if (!ctx?.my_rank) return ''
-  return `You're #${ctx.my_rank} of ${ctx.total_players} today`
-})
-
-function openLeaderboard() {
-  navigate({ name: 'leaderboard' })
-}
-
-function openProfile(row: { share_code?: string | null }) {
-  if (row.share_code) navigate({ name: 'profile', code: row.share_code })
-}
-
-// Eager availability probe: until the SQL functions exist on the project the
-// rpc fails and the VIEW LEADERBOARD link never renders.
-onMounted(() => { void lb.fetchDaily() })
 
 // Badge chips for waiting-room seats. Being seen by badge is the point of
 // having one — feature-detects until supabase/badges.sql is installed.
@@ -749,24 +498,6 @@ watch(
   { immediate: true },
 )
 
-// The daily board on the lobby shows shields, so it shows presence too.
-const { presence, fetchPresence } = usePresence()
-// Badges for the "Today's top" daily board.
-const { badges: dailyBadges, fetchBadges: fetchDailyBadges } = useBadges()
-watch(
-  () => lb.daily.value.map(r => r.user_id),
-  (ids) => {
-    const real = ids.filter((x): x is string => !!x)
-    if (real.length) {
-      void fetchDailyBadges(real)
-      void fetchPresence(real)
-    }
-  },
-  { immediate: true },
-)
-function dailyBadgeFor(row: { user_id?: string | null }) {
-  return row.user_id ? dailyBadges.value[row.user_id] : undefined
-}
 const voiceStore = useVoiceStore()
 const gameStore = useGameStore()
 const settings = useSettingsStore()
@@ -829,8 +560,9 @@ const stackingModes: { value: StackingMode; label: string; desc: string }[] = [
   { value: 'casual', label: 'CASUAL', desc: 'Anything goes — any draw card stacks on any other draw card' },
 ]
 
-const selectedRuleset = ref<'no_mercy' | 'classic'>('no_mercy')
-watch(() => mpStore.ruleset, (v) => { if (v) selectedRuleset.value = v }, { immediate: true })
+const selectedRuleset = ref<'no_mercy' | 'classic'>('classic')
+// Remember the last room's rules, but not the store's No Mercy default before any room.
+watch(() => mpStore.ruleset, (v) => { if (v && mpStore.currentGame) selectedRuleset.value = v })
 
 function modeLabel(m: StackingMode) {
   return stackingModes.find((x) => x.value === m)?.label || 'OFFICIAL'
@@ -878,55 +610,18 @@ async function handleCreateGame() {
   await mpStore.createGame(selectedStackingMode.value, selectedRuleset.value)
 }
 
-// Re-read on mount: the lobby unmounts while a solo game plays, so returning
-// from a win always shows the newly unlocked opponent.
-const nextOpponent = ref(nextBot())
-const ladder = ref(ladderProgress())
-const ladderDone = ref(isLadderComplete())
+// CREATE A ROOM on the landing page signed the guest in; finish the job here.
 onMounted(() => {
-    nextOpponent.value = nextBot()
-    ladder.value = ladderProgress()
-    ladderDone.value = isLadderComplete()
+  if (sessionStorage.getItem(CREATE_AFTER_SIGNIN) !== '1') return
+  sessionStorage.removeItem(CREATE_AFTER_SIGNIN)
+  if (!mpStore.currentGame) void handleCreateGame()
 })
 
-const LADDER_EXPLAINER =
-    'The ladder: eight opponents from easiest to hardest, each with its own style. '
-    + 'Beat one to unlock the next.'
-
-function ordinal(n: number): string {
-    const rem100 = n % 100
-    if (rem100 >= 11 && rem100 <= 13) return `${n}th`
-    return `${n}${({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'}`
-}
-
-// Mode first, ladder second. "Play vs Scrap / Opponent 1 of 8" told a new
-// player neither what the mode was nor what the number meant — it reads as a
-// completion count when it is a position.
-const ladderHint = computed(() =>
-    ladderDone.value
-        ? `All 8 beaten - rematch ${nextOpponent.value.name}`
-        : `Next up: ${nextOpponent.value.name}, ${ordinal(ladder.value.beaten + 1)} of ${ladder.value.total} opponents`,
-)
-
-const live = useLiveTables()
-const online = useOnlineCount()
 // Read once on the lobby so a waiting friend request can announce itself
 // here, rather than only inside a screen nobody opens on purpose.
 const social = useSocialStore()
 onMounted(() => { if (authStore.isAuthenticated) void social.catchUp() })
 
-onMounted(() => live.start())
-
-const tableView = computed(() => publicTableView(live.joinable.value, live.loaded.value))
-
-// Quick match picks the same table the card describes, the fullest open room by
-// connected players, and refuses one that dealt between poll and tap. With none
-// open it starts a new House table.
-async function handleTakeSeat() {
-    if (mpStore.loading) return
-    roomEnded.value = false
-    await mpStore.quickMatch(PUBLIC_TABLE_RULES)
-}
 
 async function joinGame() {
   if (mpStore.loading) return
@@ -1116,13 +811,20 @@ async function confirmSignOut() {
 // Auto-join URL friends tap to drop straight into the room.
 // --- Solo waiter: the room's one job is to fill itself ---
 
-const WAIT_TIPS = [
+const NO_MERCY_TIPS = [
   'Stack a draw card on a draw card to pass the pile along - it grows until someone eats the whole thing.',
   'Down to one card? Call "Mercy!" fast. Get caught silent and you draw 10.',
   'Hit 25 cards in hand and you are eliminated on the spot. No mercy.',
   'A 7 lets you swap hands with any player. A 0 rotates every hand around the table.',
   'Wild Color Roulette makes someone draw until they hit the called color.',
 ]
+const CLASSIC_TIPS = [
+  'Down to one card? Call "One!" fast. Get caught silent and you draw 2.',
+  'Draw 2 and Wild Draw 4 make the next player draw and skip their turn. No stacking.',
+  'Nothing to play? Draw one. If it fits, play it or keep it.',
+  'Wild Draw 4 can go down any time, not only when you are out of the color.',
+]
+const WAIT_TIPS = computed(() => (mpStore.ruleset === 'classic' ? CLASSIC_TIPS : NO_MERCY_TIPS))
 const tipIndex = ref(0)
 let tipTimer: ReturnType<typeof setInterval> | null = null
 
@@ -1132,35 +834,10 @@ let tipTimer: ReturnType<typeof setInterval> | null = null
 const soloWaiting = computed(() =>
   mpStore.gameStatus === 'waiting' && mpStore.presentUserIds.length === 1)
 
-// Someone alone in a waiting room leaves after about half a minute (GA, 30 days
-// to 2026-08-14: 207 players left from the lobby phase, 31s average in room).
-// The lobby is already polling which public rooms have people in them, so the
-// dead end can offer company instead of only the exits. This room is excluded —
-// quick match hosts publicly, so we would otherwise offer the player their own
-// empty table.
-const rescueTable = computed(() => {
-  if (!soloWaiting.value) return null
-  return [...live.joinable.value]
-    .filter(t => t.code !== mpStore.roomCode && t.players > 0)
-    .sort((a, b) => b.players - a.players)[0] ?? null
-})
-
-// Leave before sitting down elsewhere, or the abandoned room lingers in the
-// directory advertising a player who is no longer in it.
-async function joinRescueTable() {
-  const target = rescueTable.value
-  if (!target || mpStore.loading) return
-  track('mp_lobby_rescue_taken', { players: target.players })
-  await mpStore.leaveGame()
-  const joined = await mpStore.joinGame(target.code, 'live')
-  // It may have filled or started between the poll and the tap.
-  if (!joined) await live.refresh()
-}
-
 watch(soloWaiting, (solo) => {
   if (solo && !tipTimer) {
     tipTimer = setInterval(() => {
-      tipIndex.value = (tipIndex.value + 1) % WAIT_TIPS.length
+      tipIndex.value = (tipIndex.value + 1) % WAIT_TIPS.value.length
     }, 6000)
   } else if (!solo && tipTimer) {
     clearInterval(tipTimer)
@@ -1437,291 +1114,6 @@ function copyLink() {
   border-radius: var(--radius-sm);
 }
 
-/* The daily ritual wears the streak's hazard yellow — one retention loop,
-   one color family, visually distinct from the red create zone and the
-   cyan multiplayer world. */
-/* Raised surface, not an outline on black. Elevation does the grouping in
-   every dark UI worth copying; a bright border on pure black reads as a
-   wireframe. The hazard tint is what keeps this the daily zone. */
-.daily-card {
-  background: linear-gradient(180deg, rgba(255, 204, 0, 0.05), rgba(255, 255, 255, 0.02));
-  border: 1px solid rgba(255, 204, 0, 0.14);
-  border-radius: var(--radius-md);
-  padding: var(--spacing-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3);
-}
-
-/* Today's board — the reason to come back tomorrow, next to the reason to
-   play today. */
-.board-card {
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: var(--radius-md);
-  padding: var(--spacing-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3);
-}
-
-.board-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--spacing-2);
-}
-
-.board-title {
-  font-family: var(--font-body);
-  font-size: var(--text-sm);
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.board-count {
-  margin-left: auto;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.board-list {
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-}
-
-.board-row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  padding: var(--spacing-2) 0;
-  font-size: var(--text-sm);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.board-row:last-child {
-  border-bottom: none;
-}
-
-.board-rank {
-  width: 1.25rem;
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
-}
-
-.board-badge {
-  flex: none;
-  vertical-align: -2px;
-}
-
-.board-flag {
-  flex-shrink: 0;
-  font-size: var(--text-sm);
-  line-height: 1;
-}
-
-.board-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-secondary);
-  /* Renders as a <button> when the player has a shareable profile, so it
-     needs the button chrome stripped back to plain text. */
-  background: none;
-  border: none;
-  padding: 0;
-  font: inherit;
-  text-align: left;
-}
-
-.board-name.clickable {
-  cursor: pointer;
-}
-
-.board-name.clickable:hover {
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-/* The outcome is the interesting part of each row, so it carries colour:
-   cleared in N moves reads as a score, elimination reads as a casualty. */
-.board-metric {
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.board-metric--won {
-  color: var(--color-neon-green);
-}
-
-.board-metric--out {
-  color: var(--color-alert);
-}
-
-.board-row.mine .board-name,
-.board-row.mine .board-rank {
-  color: var(--color-hazard);
-}
-
-.board-empty,
-.board-mine {
-  margin: 0;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  line-height: 1.5;
-}
-
-.board-mine {
-  color: var(--text-secondary);
-}
-
-.daily-card :deep(.btn--secondary) {
-  border-color: var(--color-hazard);
-  color: var(--color-hazard);
-}
-
-.daily-card :deep(.btn--secondary:hover:not(:disabled)) {
-  background: var(--color-hazard);
-  color: #000;
-}
-
-.daily-card.done {
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.02);
-}
-
-.daily-head {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-}
-
-.daily-card .streak-chip {
-  align-self: flex-start;
-}
-
-.daily-title {
-  font-family: var(--font-display);
-  font-size: 1rem;
-  letter-spacing: 0.12em;
-  color: var(--text-primary);
-}
-
-.daily-date {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  letter-spacing: 0.18em;
-  color: var(--text-muted);
-}
-
-.daily-desc {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-  margin: 0;
-}
-
-.daily-result {
-  color: var(--text-primary);
-  letter-spacing: 0.06em;
-}
-
-.lb-link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-1);
-  align-self: flex-start;
-  background: none;
-  border: none;
-  padding: 0;
-  font-family: var(--font-body);
-  font-size: var(--text-xs);
-  color: rgba(255, 204, 0, 0.75);
-  cursor: pointer;
-}
-
-.daily-dare-link {
-  align-self: center;
-  min-height: 44px;
-  font-size: var(--text-sm);
-}
-
-.lb-link:hover {
-  color: var(--color-hazard);
-}
-
-.streak-keep-link {
-  background: none;
-  border: none;
-  padding: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-  text-align: center;
-}
-
-.streak-keep-link:hover {
-  color: var(--text-primary);
-}
-
-.streak-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  padding: var(--spacing-1) var(--spacing-3);
-  background: rgba(255, 204, 0, 0.08);
-  border: 1px solid rgba(255, 204, 0, 0.3);
-  border-radius: 999px;
-  font-family: var(--font-body);
-  white-space: nowrap;
-}
-
-.streak-flame {
-  width: 14px;
-  height: 14px;
-  color: #ffcc00;
-  flex-shrink: 0;
-}
-
-.streak-count {
-  font-family: var(--font-display);
-  font-size: var(--text-xs);
-  letter-spacing: 0.12em;
-  color: var(--text-primary);
-}
-
-.streak-state {
-  font-size: 0.6rem;
-  letter-spacing: 0.14em;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.streak-chip.at-risk {
-  background: rgba(255, 42, 42, 0.07);
-  border-color: var(--color-alert);
-}
-
-.streak-chip.at-risk .streak-flame {
-  color: var(--color-alert);
-  animation: streak-pulse 1.4s ease-in-out infinite;
-}
-
-.streak-state--warn {
-  color: var(--color-alert);
-}
-
 @keyframes streak-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.55; transform: scale(0.88); }
@@ -1758,11 +1150,6 @@ function copyLink() {
 }
 
 /* Stacked full-width, matching every other entry-view CTA. */
-.room-ended-actions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-}
 
 /* ENTRY */
 .lobby-entry {
@@ -1770,64 +1157,6 @@ function copyLink() {
   flex-direction: column;
   gap: var(--spacing-6);
 }
-
-/* Today's board reads as a footnote on a phone, not a headline: on narrow
-   screens it drops below the ways to play. Inert on the desktop grid, where
-   every card is placed explicitly. */
-.public-table { order: 1; }
-.board-card { order: 2; }
-.streak-keep-link { order: 3; }
-
-/* Two real columns on wide screens. Each card is placed into an explicit grid
-   row rather than stacked inside a per-column wrapper, so row 1 is as tall as
-   the taller of (deal, create) and row 2 as tall as the taller of (board,
-   list) — which is what makes the card borders line up across the two
-   columns. The pair is centred as a unit, so there's no lone void. */
-@media (min-width: 1180px) {
-  /* Widened to hold rail + gap + the original 600px column, still centred.
-     Scoped to the entry state (--top) — the waiting room and every other
-     lobby view are single 600px columns and stretch into hollow slabs at
-     this width. */
-  .lobby-content--top {
-    max-width: 964px;
-  }
-
-  .lobby-entry {
-    display: grid;
-    grid-template-columns: 300px minmax(0, 1fr);
-    column-gap: var(--spacing-8);
-    row-gap: var(--spacing-4);
-    align-items: stretch;
-  }
-
-  /* Extra air under the title — the row-gap that separates the two card rows
-     is too tight to also serve as the space below a heading. Compound
-     selector because the base `.entry-heading { margin: 0 }` is declared
-     later in this file and would otherwise win on source order. */
-  .lobby-entry .entry-heading {
-    grid-column: 1 / -1;
-    grid-row: 1;
-    margin-bottom: var(--spacing-6);
-  }
-  .daily-card       { grid-column: 1; grid-row: 2; }
-  .create-card      { grid-column: 2; grid-row: 2; }
-  .board-card       { grid-column: 1; grid-row: 3 / span 2; }
-  .mode-list        { grid-column: 2; grid-row: 3; }
-  .public-table     { grid-column: 2; grid-row: 4; }
-  /* Side by side here. .lobby-entry > outranks the base .mode-list, which
-     comes later in this file. */
-  .lobby-entry > .mode-list { flex-direction: row; }
-  .mode-list > .mode-item { flex: 1; min-width: 0; }
-  .streak-keep-link { grid-column: 1 / -1; grid-row: 5; }
-
-  /* Whichever card is shorter gets stretched to its row, so pin the board's
-     link to the bottom — the slack then lands in the list, where more entries
-     would go, instead of above a floating footer. */
-  .board-card .lb-link { margin-top: auto; }
-  /* Same row as CREATE A ROOM: pinned down so the two buttons line up. */
-  .daily-play { margin-top: auto; }
-}
-
 
 /* Grouped on a neutral surface. Unboxing this left the rules control and its
    caption floating as loose fragments under a bare slab — the container was
@@ -1841,14 +1170,6 @@ function copyLink() {
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: var(--radius-md);
   padding: var(--spacing-4);
-}
-
-.create-eyebrow {
-  font-family: var(--font-body);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  color: var(--text-primary);
 }
 
 .create-note {
@@ -1866,7 +1187,7 @@ function copyLink() {
     align-items: center;
   }
   .create-card > * { grid-column: 1 / -1; }
-  .create-card > .create-eyebrow { grid-column: 1; grid-row: 1; }
+  .create-card > .create-note { grid-column: 1; grid-row: 1; }
   .create-card > .mode-pills { grid-column: 2; grid-row: 1; }
 }
 
@@ -2174,81 +1495,8 @@ function copyLink() {
   color: rgba(255, 255, 255, 0.5);
 }
 
-.mode-help {
-  position: relative;
-  display: inline-flex;
-  vertical-align: -2px;
-  margin-left: var(--spacing-1);
-  color: rgba(255, 255, 255, 0.35);
-  cursor: help;
-}
-
-.mode-help:hover { color: var(--color-hazard); }
-
-/* Replaces the native title tooltip, which the browser delays about a second
-   and paints in OS chrome that ignores the theme entirely. Opens above so the
-   card's bottom edge cannot clip it. */
-.mode-tip {
-  position: absolute;
-  bottom: calc(100% + 10px);
-  left: 50%;
-  width: max-content;
-  max-width: 17rem;
-  padding: var(--spacing-2) var(--spacing-3);
-  background: #16171a;
-  border: 1px solid rgba(255, 204, 0, 0.3);
-  border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
-  color: rgba(255, 255, 255, 0.78);
-  font-size: 0.72rem;
-  line-height: 1.5;
-  letter-spacing: 0.01em;
-  text-transform: none;
-  text-align: left;
-  white-space: normal;
-  opacity: 0;
-  transform: translate(-50%, 4px);
-  transition: opacity 0.12s ease, transform 0.12s ease;
-  pointer-events: none;
-  z-index: 40;
-}
-
-.mode-tip-title {
-  display: block;
-  margin-bottom: 2px;
-  color: var(--color-hazard);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-size: 0.66rem;
-}
-
-/* The notch, drawn as a rotated square tucked under the panel edge. */
-.mode-tip::after {
-  content: '';
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  width: 8px;
-  height: 8px;
-  margin: -5px 0 0 -4px;
-  background: #16171a;
-  border-right: 1px solid rgba(255, 204, 0, 0.3);
-  border-bottom: 1px solid rgba(255, 204, 0, 0.3);
-  transform: rotate(45deg);
-}
-
-.mode-help:hover .mode-tip {
-  opacity: 1;
-  transform: translate(-50%, 0);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .mode-tip { transition: none; }
-}
-
-.mode-glyph--dim {
-  color: var(--text-muted);
 }
 
 /* Weight and colour carry the hierarchy here, not caps and tracking. The
@@ -2364,17 +1612,6 @@ function copyLink() {
 
 .code-action-btn:hover {
   filter: brightness(1.1);
-}
-
-.code-action-share {
-  background: transparent;
-  color: var(--color-hazard);
-  border: 1px solid var(--color-hazard);
-}
-
-.code-action-share:hover {
-  background: rgba(255, 204, 0, 0.08);
-  filter: none;
 }
 
 .code-action-icon {
@@ -2635,15 +1872,6 @@ function copyLink() {
   margin-bottom: var(--spacing-1);
 }
 
-.tip-fade-enter-active,
-.tip-fade-leave-active {
-  transition: opacity 0.35s ease;
-}
-.tip-fade-enter-from,
-.tip-fade-leave-to {
-  opacity: 0;
-}
-
 .seat-pulse {
   animation: seat-pulse 2.4s ease-in-out infinite;
 }
@@ -2658,42 +1886,11 @@ function copyLink() {
 }
 
 /* Neon cyan: this is a multiplayer action, same zone as quick match. */
-.rescue-row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  width: 100%;
-  margin-top: var(--spacing-2);
-  padding: var(--spacing-2) var(--spacing-3);
-  background: rgba(0, 243, 255, 0.06);
-  border: 1px solid rgba(0, 243, 255, 0.22);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  font-family: 'Chakra Petch', sans-serif;
-  font-size: 0.82rem;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
-}
 
-.rescue-row:hover:not(:disabled) {
-  background: rgba(0, 243, 255, 0.1);
-  border-color: rgba(0, 243, 255, 0.45);
-}
 
-.rescue-row:disabled { opacity: 0.6; cursor: default; }
 
-.rescue-glyph { color: var(--color-neon-blue); flex-shrink: 0; }
 
-.rescue-text { flex: 1; min-width: 0; }
 
-.rescue-cta {
-  color: var(--color-neon-blue);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
 
 .waiting-escape {
   display: flex;
@@ -2805,16 +2002,6 @@ function copyLink() {
   padding: var(--spacing-4);
 }
 
-.modal-enter-active,
-.modal-leave-active {
-  transition: opacity var(--duration-soft) var(--ease-soft);
-}
-
-.modal-enter-from,
-.modal-leave-to {
-  opacity: 0;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .modal-enter-active,
   .modal-leave-active {
@@ -2917,5 +2104,22 @@ function copyLink() {
   .mode-pill {
     flex: 1;
   }
+}
+.tip-fade-enter-active,
+.tip-fade-leave-active {
+  transition: opacity 0.35s ease;
+}
+.tip-fade-enter-from,
+.tip-fade-leave-to {
+  opacity: 0;
+}
+
+.modal-enter-active,
+.modal-leave-active {
+  transition: opacity var(--duration-soft) var(--ease-soft);
+}
+.modal-enter-from,
+.modal-leave-to {
+  opacity: 0;
 }
 </style>
