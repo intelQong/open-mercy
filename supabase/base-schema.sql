@@ -85,5 +85,11 @@ create table if not exists public.game_players (
 );
 alter table public.game_players enable row level security;
 
-grant all on public.profiles, public.game_results, public.feedback, public.games, public.game_players
+grant all on public.game_results, public.feedback, public.games, public.game_players
     to anon, authenticated, service_role;
+-- profiles: narrow from the start, so re-running this never undoes
+-- results-hardening.sql. Later files add their own columns (avatar_version, ...).
+grant all on public.profiles to service_role;
+grant select on public.profiles to anon, authenticated;
+grant insert (id, username) on public.profiles to authenticated;
+grant update (id, username, country, equipped_card_back) on public.profiles to authenticated;
