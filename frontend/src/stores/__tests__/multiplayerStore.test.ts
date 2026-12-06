@@ -18,7 +18,7 @@ const { getSession } = vi.hoisted(() => ({
 vi.mock('../../lib/supabase', () => ({ supabase: { auth: { getSession } } }))
 
 vi.mock('../authStore', () => ({
-    useAuthStore: () => ({ username: 'TESTER', user: { id: 'me' } }),
+    useAuthStore: () => ({ username: 'TESTER', user: { id: 'me' }, profile: { username: 'TESTER' } }),
 }))
 
 const { track } = vi.hoisted(() => ({ track: vi.fn() }))

@@ -444,7 +444,6 @@
 
 <script setup lang="ts">
 import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
-import { CREATE_AFTER_SIGNIN } from '../utils/landingIntent'
 import { Check, ChevronDown, ChevronRight, Copy, Hash, Menu as MenuIcon, Pencil, Share2, Volume1, VolumeX, X } from 'lucide-vue-next'
 import { useSocialStore } from '../stores/socialStore'
 import InviteFriends from './InviteFriends.vue'
@@ -609,13 +608,6 @@ async function handleCreateGame() {
   roomEnded.value = false
   await mpStore.createGame(selectedStackingMode.value, selectedRuleset.value)
 }
-
-// CREATE A ROOM on the landing page signed the guest in; finish the job here.
-onMounted(() => {
-  if (sessionStorage.getItem(CREATE_AFTER_SIGNIN) !== '1') return
-  sessionStorage.removeItem(CREATE_AFTER_SIGNIN)
-  if (!mpStore.currentGame) void handleCreateGame()
-})
 
 // Read once on the lobby so a waiting friend request can announce itself
 // here, rather than only inside a screen nobody opens on purpose.

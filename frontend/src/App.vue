@@ -106,7 +106,7 @@
     <!-- Not authenticated -->
     <template v-else-if="!authStore.isAuthenticated">
       <AuthView v-if="showAuthView" @back="showAuthView = false" :initial-mode="authMode" />
-      <LandingPage v-else @showAuth="handleShowAuth" @playGuest="playAsGuest" :loading="guestLoading" />
+      <LandingPage v-else />
     </template>
 
     <!-- Playing multiplayer game -->
@@ -424,12 +424,7 @@ onMounted(async () => {
     }
   }
 
-  // A reload back into a room happens in the lobby, which enters the room the
-  // URL names (useRoomUrl). An invite link shouldn't demand a PLAY NOW click:
-  // sign the guest in on arrival and let the lobby take over. No play_clicked
-  // here — it counts real CTA clicks. Failure falls back to the landing page,
-  // where the invite banner and the retry toast still apply.
-  if (!authStore.isAuthenticated && (currentRoute.value.name === 'room' || currentRoute.value.name === 'dare')) await attemptGuestSignin()
+  // Invite links (/r/CODE) wait on the login page; after sign-in useRoomUrl enters the room.
 
   // A tap on a daily reminder arrives as ?src=push&v=<wording> (public/sw.js, game-server/src/nudge.ts).
   const { src, v, ...query } = router.currentRoute.value.query
@@ -533,11 +528,6 @@ async function attemptGuestSignin(nickname?: string) {
   } finally {
     guestLoading.value = false
   }
-}
-
-async function playAsGuest(nickname?: string) {
-  track('play_clicked', { method: 'guest' })
-  await attemptGuestSignin(nickname)
 }
 
 function retryGuestSignin() {

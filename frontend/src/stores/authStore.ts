@@ -780,6 +780,7 @@ export const useAuthStore = defineStore('auth', () => {
         username,
         oauthError,
         initialize,
+        fetchProfile,
         signUp,
         signIn,
         signInAnonymously,

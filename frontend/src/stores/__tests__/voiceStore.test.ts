@@ -19,7 +19,7 @@ vi.mock('../../lib/supabase', () => ({
 }))
 
 vi.mock('../authStore', () => ({
-    useAuthStore: () => ({ username: 'TESTER', user: { id: 'me' } }),
+    useAuthStore: () => ({ username: 'TESTER', user: { id: 'me' }, profile: { username: 'TESTER' } }),
 }))
 
 const { setVoiceDucking } = vi.hoisted(() => ({ setVoiceDucking: vi.fn() }))

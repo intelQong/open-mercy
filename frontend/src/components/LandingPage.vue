@@ -2,34 +2,43 @@
   <div class="landing">
     <header class="landing-bar">
       <span class="brand"><span class="brand-open">OPEN</span><span class="brand-mercy">MERCY</span></span>
-      <button class="text-link" @click="$emit('showAuth', 'login')">SIGN IN</button>
     </header>
 
     <main class="landing-main">
       <h1 class="landing-title">PLAY WITH FRIENDS</h1>
-      <p class="landing-copy">Make a room, send the code, start when everyone's in.</p>
+      <p class="landing-copy">
+        <template v-if="inviteCode">Sign in to join room <strong>{{ inviteCode }}</strong>.</template>
+        <template v-else>Sign in with the username and passcode you were given.</template>
+      </p>
 
-      <Button variant="primary" size="lg" block :disabled="loading" @click="create">
-        {{ loading ? 'ENTERING…' : 'CREATE A ROOM' }}
-      </Button>
-
-      <form class="join" @submit.prevent="join">
-        <label class="join-label" for="landing-code">Got a code?</label>
-        <div class="join-row">
+      <form class="login" @submit.prevent="submit">
+        <label class="field">
+          <span class="field-label">Username</span>
           <input
-            id="landing-code"
-            v-model="code"
-            class="join-input"
-            maxlength="6"
-            placeholder="BQ7K2M"
-            autocomplete="off"
-            autocapitalize="characters"
+            v-model="username"
+            class="field-input"
+            autocomplete="username"
+            autocapitalize="off"
             spellcheck="false"
+            required
             @input="problem = ''"
           />
-          <Button type="submit" variant="secondary" size="lg" :disabled="loading || code.length < 4">JOIN</Button>
-        </div>
-        <p v-if="problem" class="join-problem" role="alert">{{ problem }}</p>
+        </label>
+        <label class="field">
+          <span class="field-label">Passcode</span>
+          <input
+            v-model="passcode"
+            class="field-input"
+            type="password"
+            autocomplete="current-password"
+            required
+            @input="problem = ''"
+          />
+        </label>
+        <p v-if="problem" class="login-problem" role="alert">{{ problem }}</p>
+        <Button type="submit" variant="primary" size="lg" block :disabled="busy || !username.trim() || !passcode">
+          {{ busy ? 'SIGNING IN…' : 'SIGN IN' }}
+        </Button>
       </form>
     </main>
   </div>
@@ -37,31 +46,29 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { normalizeRoomCode, roomCodeProblem } from '@roomCode'
 import Button from './ui/Button.vue'
-import { currentRoute, navigate } from '../utils/routes'
-import { CREATE_AFTER_SIGNIN } from '../utils/landingIntent'
+import { supabase } from '../lib/supabase'
+import { currentRoute } from '../utils/routes'
+import { loginEmail } from '../utils/playerLogin'
 
-defineProps<{ loading?: boolean }>()
-const emit = defineEmits<{ showAuth: [mode: 'login' | 'signup']; playGuest: [] }>()
-
-// An invite link that failed to sign in lands here: keep its code ready.
-const code = ref(currentRoute.value.name === 'room' ? currentRoute.value.code : '')
+const inviteCode = currentRoute.value.name === 'room' ? currentRoute.value.code : ''
+const username = ref('')
+const passcode = ref('')
+const busy = ref(false)
 const problem = ref('')
 
-function create() {
-  // The lobby reads this once it mounts, so one tap makes the room.
-  sessionStorage.setItem(CREATE_AFTER_SIGNIN, '1')
-  emit('playGuest')
-}
-
-function join() {
-  const clean = normalizeRoomCode(code.value)
-  problem.value = roomCodeProblem(clean) ?? ''
-  if (problem.value) return
-  // useRoomUrl enters the room the address names once the guest is in.
-  void navigate({ name: 'room', code: clean })
-  emit('playGuest')
+async function submit() {
+  busy.value = true
+  // Not authStore.signIn: its loading flag swaps the whole app for the splash
+  // and would unmount this form, error and all. The store's auth listener
+  // picks up the session either way.
+  const { error } = await supabase.auth.signInWithPassword({ email: loginEmail(username.value), password: passcode.value })
+  busy.value = false
+  if (error) {
+    problem.value = error.code === 'invalid_credentials' || /invalid login/i.test(error.message)
+      ? 'That username and passcode do not match.'
+      : 'Could not sign in. Check your connection and try again.'
+  }
 }
 </script>
 
@@ -77,8 +84,8 @@ function join() {
 .landing-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   padding: var(--spacing-3) var(--spacing-4);
+  min-height: 44px;
 }
 
 .brand {
@@ -95,22 +102,6 @@ function join() {
   font-size: var(--text-sm);
   letter-spacing: 0.2em;
   color: var(--color-alert);
-}
-
-.text-link {
-  min-height: 44px;
-  padding: 0 var(--spacing-2);
-  border: none;
-  background: none;
-  color: var(--text-secondary);
-  font-family: var(--font-display);
-  font-size: var(--text-sm);
-  letter-spacing: 0.1em;
-  cursor: pointer;
-}
-.text-link:hover,
-.text-link:focus-visible {
-  color: var(--text-primary);
 }
 
 .landing-main {
@@ -132,43 +123,42 @@ function join() {
   letter-spacing: 0.05em;
 }
 .landing-copy {
-  margin: 0 0 var(--spacing-4);
+  margin: 0 0 var(--spacing-2);
   color: var(--text-secondary);
 }
+.landing-copy strong {
+  color: var(--text-primary);
+  letter-spacing: 0.1em;
+}
 
-.join {
-  margin-top: var(--spacing-6);
+.login {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+}
+.field {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-2);
 }
-.join-label {
+.field-label {
   font-size: var(--text-sm);
   color: var(--text-secondary);
 }
-.join-row {
-  display: flex;
-  gap: var(--spacing-2);
-}
-.join-input {
-  flex: 1;
-  min-width: 0;
+.field-input {
+  min-height: 48px;
   padding: 0 var(--spacing-3);
-  font-family: var(--font-display);
-  font-size: var(--text-xl);
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-  text-align: center;
+  font-size: var(--text-base);
   background: rgba(0, 0, 0, 0.4);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--radius-sm);
   color: var(--text-primary);
 }
-.join-input:focus-visible {
+.field-input:focus-visible {
   outline: none;
   border-color: var(--color-neon-blue);
 }
-.join-problem {
+.login-problem {
   margin: 0;
   font-size: var(--text-sm);
   color: var(--color-alert);

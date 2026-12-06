@@ -548,6 +548,10 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         const token = await accessToken('You must be logged in to play online')
         if (seq !== connectSeq) return 'superseded'
         if (typeof token !== 'string') { error.value = token.failure; return false }
+        // A fresh sign-in reaches here before the auth listener has read the
+        // profile; without it the seat is named 'Player' for the whole game.
+        if (!authStore.profile) await authStore.fetchProfile()
+        if (seq !== connectSeq) return 'superseded'
 
         closedByUs = false
         connectFailReason = null
