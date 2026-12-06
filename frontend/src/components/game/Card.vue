@@ -28,9 +28,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import { getCardImageUrl } from '@/utils/cardGenerator'
 import type { Card } from '@/types/card'
+import type { Ruleset } from '@engine'
 
 interface Props {
   card: Card
@@ -54,7 +55,8 @@ const emit = defineEmits<{
   hover: [card: Card]
 }>()
 
-const cardUrl = computed(() => getCardImageUrl(props.card))
+const ruleset = inject<() => Ruleset>('game-ruleset', () => 'no_mercy')
+const cardUrl = computed(() => getCardImageUrl(props.card, ruleset()))
 const cardAlt = computed(() => {
   if (props.card.color === 'wild') return `Wild ${props.card.type}`
   const value = props.card.value !== undefined ? ` ${props.card.value}` : ''

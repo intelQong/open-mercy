@@ -18,18 +18,22 @@ const STORAGE_KEY = 'uno_settings_v1'
 
 interface PersistedSettings {
     motionOverride: 'auto' | 'reduce'  // 'auto' = follow OS, 'reduce' = force reduce
+    fast2d: boolean
+    lowFx: boolean
 }
 
 function loadSettings(): PersistedSettings {
     try {
         const raw = localStorage.getItem(STORAGE_KEY)
-        if (!raw) return { motionOverride: 'auto' }
+        if (!raw) return { motionOverride: 'auto', fast2d: false, lowFx: false }
         const parsed = JSON.parse(raw) as Partial<PersistedSettings>
         return {
             motionOverride: parsed.motionOverride === 'reduce' ? 'reduce' : 'auto',
+            fast2d: parsed.fast2d === true,
+            lowFx: parsed.lowFx === true,
         }
     } catch {
-        return { motionOverride: 'auto' }
+        return { motionOverride: 'auto', fast2d: false, lowFx: false }
     }
 }
 
@@ -43,6 +47,8 @@ export const useSettingsStore = defineStore('settings', () => {
     const isOpen = ref(false)
     const initial = loadSettings()
     const motionOverride = ref<'auto' | 'reduce'>(initial.motionOverride)
+    const fast2d = ref(initial.fast2d)
+    const lowFx = ref(initial.lowFx)
 
     // Effective reduced-motion state: respects OS unless the user has
     // forced 'reduce' in our drawer. One MediaQueryList for both the initial
@@ -65,8 +71,8 @@ export const useSettingsStore = defineStore('settings', () => {
         }
     }, { immediate: true })
 
-    watch(motionOverride, (v) => {
-        saveSettings({ motionOverride: v })
+    watch([motionOverride, fast2d, lowFx], ([v, f2, lf]) => {
+        saveSettings({ motionOverride: v, fast2d: f2, lowFx: lf })
     })
 
     function open() {
@@ -92,11 +98,18 @@ export const useSettingsStore = defineStore('settings', () => {
     function toggleSfxMute() { soundEffects.toggleMute() }
     function toggleMusicMute() { music.toggleMute() }
 
+    function setFast2d(v: boolean) { fast2d.value = v }
+    function setLowFx(v: boolean) { lowFx.value = v }
+
     return {
         isOpen,
         motionOverride,
         reducedMotion,
         osPrefersReduced,
+        fast2d,
+        lowFx,
+        setFast2d,
+        setLowFx,
         open,
         close,
         toggle,

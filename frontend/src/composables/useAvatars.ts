@@ -17,6 +17,21 @@ import { isFatalSchemaError } from '../utils/supabaseErrors'
 
 /** user id -> photo version; null means the player has no photo. */
 const versions = reactive(new Map<string, number | null>())
+/** user id -> bundled avatar id (supabase/custom-avatars.sql); owner-only to set. */
+const customs = reactive(new Map<string, string | null>())
+
+/** Bundled avatars: drop a file in assets/custom-avatars/ and its name is its id. */
+const CUSTOM: Record<string, string> = Object.fromEntries(
+    Object.entries(import.meta.glob('../assets/custom-avatars/*.{svg,png,webp,jpg}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>)
+        .map(([file, url]) => [file.split('/').pop()!.replace(/\.\w+$/, ''), url]),
+)
+export const CUSTOM_AVATAR_IDS = Object.keys(CUSTOM)
+export function customAvatarUrl(id: string): string | null {
+    return CUSTOM[id] ?? null
+}
+
+/** True once the database says this account may equip bundled avatars. */
+export const isCustomAvatarOwner = ref(false)
 /** Ids the lookup found a profile row for. */
 const profiled = reactive(new Set<string>())
 const asked = new Set<string>()
@@ -48,7 +63,7 @@ let rpcMissing = false
  *  GET that names the ids is a new address, and a new preflight, per batch.
  *  The GET stays until supabase/avatar-versions.sql has been run. */
 async function lookup(ids: string[]): Promise<{
-    data: { id: string; avatar_version: number | null }[] | null
+    data: { id: string; avatar_version: number | null; custom_avatar?: string | null }[] | null
     error: { code?: string } | null
 }> {
     if (!rpcMissing) {
@@ -72,9 +87,12 @@ async function flush() {
         for (const id of ids) asked.delete(id)
         return
     }
-    const byId = new Map((data ?? []).map(r => [r.id as string, r.avatar_version as number | null]))
+    const byId = new Map((data ?? []).map(r => [r.id as string, r]))
     for (const id of byId.keys()) profiled.add(id)
-    for (const id of ids) versions.set(id, byId.get(id) ?? null)
+    for (const id of ids) {
+        versions.set(id, byId.get(id)?.avatar_version ?? null)
+        customs.set(id, byId.get(id)?.custom_avatar ?? null)
+    }
 }
 
 /** Whether the player has a profile to add as a friend; undefined until the lookup answers. */
@@ -83,6 +101,8 @@ export function hasProfile(id: string): boolean | undefined {
 }
 
 export function avatarUrlFor(id: string | null | undefined): string | null {
+    const custom = id ? customs.get(id) : null
+    if (custom && CUSTOM[custom]) return CUSTOM[custom]
     const version = id ? versions.get(id) ?? null : null
     if (!id || version == null) return null
     // From the client, so photos follow it if it is ever pointed at the proxy.
@@ -131,5 +151,22 @@ export async function removeAvatar(userId: string): Promise<{ error: string | nu
     asked.add(userId)
     versions.set(userId, null)
     await clearFolder(userId, null)
+    return { error: null }
+}
+
+/** Feature-detected: false until supabase/custom-avatars.sql runs. */
+export async function checkCustomAvatarOwner(): Promise<boolean> {
+    const { data, error } = await supabase.rpc('is_custom_avatar_owner')
+    isCustomAvatarOwner.value = !error && data === true
+    return isCustomAvatarOwner.value
+}
+
+/** null clears it. The database refuses anyone not in owner_users. */
+export async function equipCustomAvatar(userId: string, avatarId: string | null): Promise<{ error: string | null }> {
+    if (avatarId !== null && !CUSTOM[avatarId]) return { error: 'Unknown custom avatar' }
+    const { error } = await supabase.from('profiles').update({ custom_avatar: avatarId }).eq('id', userId)
+    if (error) return { error: error.message }
+    asked.add(userId)
+    customs.set(userId, avatarId)
     return { error: null }
 }

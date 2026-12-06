@@ -28,7 +28,7 @@
       </div>
 
       <!-- Mercy thermometer — tall vertical bar, fills bottom→top toward 25 -->
-      <div v-if="myCardCount !== undefined" class="rail-mercy" :class="mercyClass">
+      <div v-if="myCardCount !== undefined && !hideMercy" class="rail-mercy" :class="mercyClass">
         <div class="mercy-track" role="progressbar" :aria-valuenow="myCardCount" aria-valuemin="0" aria-valuemax="25" aria-label="Mercy meter">
           <div class="mercy-fill" :style="{ height: mercyPct + '%' }"></div>
           <span class="mercy-tick mercy-tick-warn"></span>
@@ -71,7 +71,7 @@
     </div>
 
     <!-- Mobile HUD: horizontal pill below the table (rail collapses on small screens) -->
-    <div class="pit-hud-mobile" v-if="myCardCount !== undefined">
+    <div class="pit-hud-mobile" v-if="myCardCount !== undefined && !hideMercy">
       <!-- No room for the word on a phone: the arrow turns the way play goes. -->
       <div class="hud-cell" ref="hudDirectionRef" role="img" :aria-label="directionWord">
         <RotateCcw v-if="direction === -1" :size="14" :stroke-width="2" aria-hidden="true" />
@@ -119,14 +119,21 @@ import { useScreenSize } from '../../composables/useScreenSize'
 import { sweepDirectionRing } from '../../composables/useGameFeel'
 import RollingNumber from './RollingNumber.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   showDrawHint: boolean
   isMuted: boolean
   currentColor?: string
   direction?: number
   drawStack?: number
   myCardCount?: number
-}>()
+  hideMercy?: boolean
+  mercyLabel?: string
+  mercyMax?: number
+}>(), {
+  hideMercy: false,
+  mercyLabel: 'MERCY',
+  mercyMax: 25,
+})
 
 const { isMobile } = useScreenSize()
 // "CW" and "CCW" read as code to a new player; a Reverse card is what flips it.

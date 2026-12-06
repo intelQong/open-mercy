@@ -43,6 +43,9 @@ export type TurnState =
     | 'CHOOSING_DRAWN_WILD_COLOR'
     | 'CHOOSING_DISCARD_ALL_TOP'
     | 'DEALING'
+    | 'CHOOSING_DRAWN_PLAY'
+
+export type Ruleset = 'no_mercy' | 'classic'
 
 export type StackingMode = 'official' | 'house' | 'casual'
 
@@ -69,6 +72,7 @@ export interface EngineState {
     swapInitiatorId: string | null
     hasCalledUno: Record<string, boolean>
     stackingMode: StackingMode
+    ruleset?: Ruleset
 }
 
 /**

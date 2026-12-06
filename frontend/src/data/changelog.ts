@@ -70,6 +70,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
     {
+        id: '2026-12-06',
+        level: 'loud',
+        tag: 'NEW',
+        title: 'Play Classic rules with friends',
+        body: 'Private rooms can now use Classic rules for up to 6 friends: a 108-card deck, no stacking, and play or keep the card you draw. Auto chat can send funny lines in Bangla for you, and Fast 2D mode keeps slow phones smooth.',
+    },
+    {
         id: '2026-12-01',
         level: 'loud',
         tag: 'NEW',

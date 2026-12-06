@@ -5,14 +5,15 @@
 
 import { getCardSVG } from './svgCardMapping'
 import type { Card } from '@/types/card'
+import type { Ruleset } from '@engine'
 
 /**
  * Get card SVG based on card type, value, and color
  * Uses the actual UNO No Mercy SVG card files
  */
-export function getCardImage(card: Card): string {
+export function getCardImage(card: Card, ruleset: Ruleset = 'no_mercy'): string {
   // Wild cards use 'wild' as color parameter
   const colorParam = card.color === 'wild' ? 'wild' : card.color
-  return getCardSVG(card.type, card.value, colorParam)
+  return getCardSVG(card.type, card.value, colorParam, ruleset)
 }
 

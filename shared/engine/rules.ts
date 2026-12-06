@@ -1,10 +1,11 @@
-import type { Card, CardColor, Rng } from './types'
+import type { Card, CardColor, Rng, Ruleset } from './types'
 import { shuffleDeck } from './deck'
 
 export type { StackingMode } from './types'
 import type { StackingMode } from './types'
 
 export const DEFAULT_STACKING_MODE: StackingMode = 'official'
+export const ALLOW_ANYTIME_WILD_DRAW4 = true
 
 /**
  * Checks if a card can be played on top of the current top card.
@@ -19,10 +20,11 @@ export function canPlayCard(
     topCard: Card,
     currentColor: CardColor,
     drawStack: number,
-    stackingMode: StackingMode = DEFAULT_STACKING_MODE
+    stackingMode: StackingMode = DEFAULT_STACKING_MODE,
+    ruleset: Ruleset = 'no_mercy'
 ): boolean {
-    // 1. Stacking Logic - varies by stacking mode
-    if (drawStack > 0) {
+    // 1. Stacking Logic - varies by stacking mode (No Mercy only)
+    if (ruleset !== 'classic' && drawStack > 0) {
         const drawVal = getDrawValue(card)
         if (drawVal <= 0) return false
 
@@ -69,6 +71,10 @@ export function getDrawValue(card: Card): number {
         case 'draw10': return 10
         default: return 0
     }
+}
+
+export function unoPenaltyCount(ruleset: Ruleset = 'no_mercy'): number {
+    return ruleset === 'classic' ? 2 : 10
 }
 
 export function getNextPlayerIndex(

@@ -39,8 +39,33 @@ export function drawCardToHand(s: EngineState, playerId: string, ev: EngineEvent
     return card
 }
 
+/** Classic draw: take exactly 1 card. If playable, park in CHOOSING_DRAWN_PLAY; else advance turn. */
+export function drawOneClassicCard(
+    s: EngineState,
+    playerId: string,
+    ev: EngineEvent[],
+    rng: Rng = Math.random
+): { drawn: Card | null; playable: boolean } {
+    const player = s.players.find(p => p.id === playerId)
+    const top = topCard(s)
+    if (!player || !top) return { drawn: null, playable: false }
+    const drawn = drawCardToHand(s, playerId, ev, rng) ?? null
+    if (!drawn) {
+        advanceTurn(s, ev)
+        return { drawn: null, playable: false }
+    }
+    const playable = canPlayCard(drawn, top, s.currentColor, 0, s.stackingMode, 'classic')
+    if (playable) {
+        s.turnState = 'CHOOSING_DRAWN_PLAY'
+    } else {
+        advanceTurn(s, ev)
+    }
+    return { drawn, playable }
+}
+
 /** Eliminates the player if they crossed the mercy threshold; ends the game if one player remains. */
 export function checkMercyElimination(s: EngineState, player: Player, ev: EngineEvent[]): boolean {
+    if (s.ruleset === 'classic') return false
     if (!checkMercyRule(player.hand.length)) return false
     player.isEliminated = true
     const handSize = player.hand.length
@@ -152,7 +177,7 @@ export function playCard(s: EngineState, playerId: string, cardId: string, opts:
     const cardIndex = player.hand.findIndex(c => c.id === cardId)
     if (cardIndex === -1) return { ok: false, events: ev }
     const card = player.hand[cardIndex]!
-    if (!canPlayCard(card, top, s.currentColor, s.drawStack, s.stackingMode)) return { ok: false, events: ev }
+    if (!canPlayCard(card, top, s.currentColor, s.drawStack, s.stackingMode, s.ruleset)) return { ok: false, events: ev }
 
     player.hand.splice(cardIndex, 1)
     s.discardPile.push(card)
@@ -214,14 +239,16 @@ export function playCard(s: EngineState, playerId: string, cardId: string, opts:
 }
 
 export function applyCardEffect(s: EngineState, card: Card, ev: EngineEvent[], opts: PlayCardOpts = {}): void {
-    // Apply draw stack (except roulette)
+    const isClassic = s.ruleset === 'classic'
+    // Apply draw stack (except roulette) — classic applies draws immediately instead.
     const drawVal = getDrawValue(card)
-    if (drawVal > 0 && card.type !== 'wildColorRoulette') {
+    if (!isClassic && drawVal > 0 && card.type !== 'wildColorRoulette') {
         s.drawStack += drawVal
     }
 
-    // Handle special number cards (0 and 7)
+    // Handle special number cards (0 and 7) — in Classic these are plain numbers.
     if (card.type === 'number') {
+        if (isClassic) return
         if (card.value === 0) {
             // A 0 that empties the hand is a win; rotating first would hand the
             // empty hand to the next seat and the winner a full one.
@@ -234,6 +261,33 @@ export function applyCardEffect(s: EngineState, card: Card, ev: EngineEvent[], o
             return
         }
         return
+    }
+
+    if (isClassic) {
+        switch (card.type) {
+            case 'reverse':
+                handleReverse(s, card, ev)
+                return
+            case 'skip':
+                advanceTurn(s, ev)
+                return
+            case 'draw2':
+            case 'draw4': {
+                // Classic: next active player draws N and misses their turn.
+                // playCard() advances once more after this, which moves past the victim.
+                advanceTurn(s, ev)
+                const victim = currentPlayer(s)
+                if (victim) {
+                    for (let i = 0; i < drawVal; i++) {
+                        if (s.gameState === 'GAME_OVER') break
+                        drawCardToHand(s, victim.id, ev, opts.rng ?? Math.random)
+                    }
+                }
+                return
+            }
+            default:
+                return
+        }
     }
 
     switch (card.type) {
@@ -480,9 +534,19 @@ export function drawFirstDiscard(s: EngineState, ev: EngineEvent[], rng: Rng = M
             s.direction = -1
         }
     } else if (firstCard.type === 'draw2') {
-        s.drawStack = 2
+        if (s.ruleset === 'classic') {
+            // Classic: first player draws 2 and misses their turn.
+            const victim = currentPlayer(s)
+            if (victim) {
+                for (let i = 0; i < 2; i++) drawCardToHand(s, victim.id, ev, rng)
+            }
+            advanceTurn(s, ev)
+        } else {
+            s.drawStack = 2
+        }
     } else if (firstCard.type === 'draw4') {
-        s.drawStack = 4
+        // Wild draw4 is reshuffled above; this branch is defensive for no_mercy colored draw4 only.
+        if (s.ruleset !== 'classic') s.drawStack = 4
     }
     // skipEveryone: all players skipped — dealer plays again (no-op since they start)
     // discardAll: first player may discard matching color cards on their turn

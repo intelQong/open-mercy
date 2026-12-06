@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Card, CardColor } from '../types/card'
 import { DEFAULT_STACKING_MODE, type StackingMode } from '../utils/gameRules'
+import type { Ruleset } from '@engine'
 import { getDrawValue } from '../utils/gameRules'
 import { supabase, type GameRow, type GamePlayerRow } from '../lib/supabase'
 import { track } from '../utils/analytics'
@@ -106,6 +107,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
     const actionInProgress = ref(false)
     const suppressDiscardSlam = ref(false)
     const stackingMode = ref<StackingMode>(DEFAULT_STACKING_MODE)
+    const ruleset = ref<Ruleset>('no_mercy')
+    const maxPlayers = ref<number>(20)
     const opponentLeft = ref(false)
     // Catch windows are a phase-5 server feature; until then nobody is catchable.
     const catchableUserId = ref<string | null>(null)
@@ -288,6 +291,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         return (view.value?.players ?? []).map(p => p.userId).filter(id => !connected.has(id))
     })
     const pendingDrawnWildCard = computed(() => view.value?.pendingDrawnWildCard ?? null)
+    const pendingDrawnPlayCard = computed(() => view.value?.pendingDrawnPlayCard ?? null)
     const pendingDiscardAllCards = computed(() => view.value?.pendingDiscardAllCards ?? [])
 
     // --- Wire handling ---
@@ -358,6 +362,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
                 if (isPublicRoom.value && msg.game.status === 'playing' && roomCodeRef.value) storeRoom(roomCodeRef.value)
                 turnDeadline.value = msg.game.turnEndsInMs != null ? Date.now() + msg.game.turnEndsInMs : null
                 stackingMode.value = msg.game.stackingMode
+                if (msg.game.ruleset) ruleset.value = msg.game.ruleset
+                if (typeof msg.game.maxPlayers === 'number') maxPlayers.value = msg.game.maxPlayers
                 pendingIntent = null
                 actionInProgress.value = false
                 if (msg.game.you && msg.game.you.hand.length > mpStats.value.peakCards) {
@@ -459,7 +465,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
                         break
                     case 'UNO_CALLED':
                         if (ev.playerId === myUserId.value) mpStats.value.unoCalls++
-                        shout(`${playerName(ev.playerId)} called MERCY`)
+                        shout(`${playerName(ev.playerId)} called ${ruleset.value === 'classic' ? 'ONE' : 'MERCY'}!`)
                         lastMercyCall.value = { playerId: ev.playerId, n: ++mercyCallN }
                         if (catchableUserId.value === ev.playerId) catchableUserId.value = null
                         break
@@ -755,6 +761,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         chatLog.value = []
         mutedChatIds.value = new Set()
         error.value = null
+        ruleset.value = 'no_mercy'
+        maxPlayers.value = 20
         mpStats.value = {
             peakCards: 0, drawCardsPlayed: 0, wildCardsPlayed: 0, cardsPlayedTotal: 0,
             skipsDealt: 0, swapsMade: 0, drawsTaken: 0, biggestStackSurvived: 0,
@@ -762,14 +770,14 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         }
     }
 
-    async function createRoom(mode: StackingMode, isPublic: boolean): Promise<string | null> {
+    async function createRoom(mode: StackingMode, isPublic: boolean, roomRuleset: Ruleset = 'no_mercy'): Promise<string | null> {
         const token = await accessToken('You must be logged in to create a game')
         if (typeof token !== 'string') { error.value = token.failure; return null }
         try {
             const res = await fetch(`${GAME_SERVER}/rooms`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-                body: JSON.stringify({ stackingMode: mode, public: isPublic }),
+                body: JSON.stringify({ stackingMode: mode, public: isPublic, ruleset: roomRuleset }),
             })
             if (!res.ok) { error.value = 'Could not create the room'; return null }
             const { code } = await res.json() as { code: string }
@@ -819,15 +827,17 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         return second
     }
 
-    async function createGame(mode: StackingMode = DEFAULT_STACKING_MODE) {
+    async function createGame(mode: StackingMode = DEFAULT_STACKING_MODE, roomRuleset: Ruleset = 'no_mercy') {
         loading.value = true
         error.value = null
         resetState()
         try {
-            const code = await createRoom(mode, false)
+            const code = await createRoom(mode, false, roomRuleset)
             if (!code) return null
             stackingMode.value = mode
-            track('mp_room_created', { rules: mode, visibility: 'private' })
+            ruleset.value = roomRuleset
+            maxPlayers.value = roomRuleset === 'classic' ? 6 : 20
+            track('mp_room_created', { rules: mode, visibility: 'private', ruleset: roomRuleset })
             // Room exists server-side but we couldn't reach it — a host-side
             // failure that was previously invisible to analytics, and until now
             // had no retry either. A superseded attempt is not a failure.
@@ -939,7 +949,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
     }
 
     async function startGame() {
-        sendMsg({ t: 'start', stackingMode: stackingMode.value })
+        sendMsg({ t: 'start', stackingMode: stackingMode.value, ruleset: ruleset.value })
     }
 
     /** The voice store asks for a RealtimeKit token over the game socket. */
@@ -1031,6 +1041,14 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         sendIntent({ kind: 'CHOOSE_DRAWN_WILD_COLOR', color })
     }
 
+    async function playDrawnCard(color?: CardColor) {
+        sendIntent({ kind: 'PLAY_DRAWN_CARD', chosenColor: color })
+    }
+
+    async function keepDrawnCard() {
+        sendIntent({ kind: 'KEEP_DRAWN_CARD' })
+    }
+
     async function selectDiscardAllTop(cardId: string) {
         sendIntent({ kind: 'PICK_DISCARD_ALL_TOP', cardId })
     }
@@ -1064,11 +1082,14 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         gameStatus,
         roomCode,
         stackingMode,
+        ruleset,
+        maxPlayers,
         opponentLeft,
         realtimeStatus,
         actionInProgress,
         suppressDiscardSlam,
         pendingDrawnWildCard,
+        pendingDrawnPlayCard,
         pendingDiscardAllCards,
         presentUserIds,
         presence,
@@ -1108,6 +1129,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         skipSwap,
         setRouletteColor,
         playDrawnWildCard,
+        playDrawnCard,
+        keepDrawnCard,
         selectDiscardAllTop,
         callUno,
         kickPlayer,

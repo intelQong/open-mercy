@@ -223,6 +223,11 @@
           <span class="create-eyebrow">PLAY WITH FRIENDS</span>
           <p class="create-note">A private room with a code to share. It starts when you say.</p>
           <div class="mode-pills">
+            <button class="mode-pill" :class="{ active: selectedRuleset === 'classic' }" @click="selectedRuleset = 'classic'">CLASSIC</button>
+            <button class="mode-pill" :class="{ active: selectedRuleset === 'no_mercy' }" @click="selectedRuleset = 'no_mercy'">NO MERCY</button>
+          </div>
+          <p class="mode-desc">{{ selectedRuleset === 'classic' ? 'Original 108-card rules. Draw 1, no mercy meter, no stacking.' : 'Full chaos rules with stacking and mercy meter.' }}</p>
+          <div v-if="selectedRuleset !== 'classic'" class="mode-pills mode-pills--sub">
             <button
               v-for="m in stackingModes"
               :key="m.value"
@@ -233,7 +238,7 @@
               {{ m.label }}
             </button>
           </div>
-          <p class="mode-desc">{{ currentModeDesc }}</p>
+          <p v-if="selectedRuleset !== 'classic'" class="mode-desc">{{ currentModeDesc }}</p>
           <Button
             variant="primary"
             size="md"
@@ -334,8 +339,8 @@
                reads as a hairline-separated footer instead of floating in the
                same stack as the code and its action. -->
           <div class="room-mode-footer">
-            <span class="room-mode-tag">{{ modeLabel(mpStore.stackingMode) }} RULES</span>
-            <p class="room-mode-desc">{{ modeDesc(mpStore.stackingMode) }}</p>
+            <span class="room-mode-tag">{{ mpStore.ruleset === 'classic' ? 'CLASSIC DECK' : modeLabel(mpStore.stackingMode) + ' RULES' }}</span>
+            <p class="room-mode-desc">{{ mpStore.ruleset === 'classic' ? 'Original 108-card rules. Draw 1, no mercy meter, no stacking. Up to 6 players.' : modeDesc(mpStore.stackingMode) }}</p>
           </div>
         </div>
 
@@ -346,7 +351,7 @@
             <span class="table-label">AT THE TABLE</span>
             <!-- Connected players, matching the solo CTA and the server's
                  own start gate - roster ghosts are seats, not people. -->
-            <span class="table-count">{{ mpStore.presentUserIds.length }}<span class="table-count-cap"> / 20</span></span>
+            <span class="table-count">{{ mpStore.presentUserIds.length }}<span class="table-count-cap"> / {{ mpStore.maxPlayers || 20 }}</span></span>
           </div>
 
           <div class="players-list">
@@ -657,6 +662,7 @@ import { preloadCardImages } from '../utils/preloadCardImages'
 import { useAuthStore } from '../stores/authStore'
 import { useMultiplayerStore } from '../stores/multiplayerStore'
 import { useVoiceStore } from '../stores/voiceStore'
+import { useSettingsStore } from '../stores/settingsStore'
 import { useGameStore } from '../stores/gameStore'
 import SiteFooter from './SiteFooter.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
@@ -763,6 +769,7 @@ function dailyBadgeFor(row: { user_id?: string | null }) {
 }
 const voiceStore = useVoiceStore()
 const gameStore = useGameStore()
+const settings = useSettingsStore()
 
 const showJoinModal = ref(false)
 // A join hit a room the server no longer knows — show the ended card, not a retry trap.
@@ -776,7 +783,7 @@ const loungeLoaded = ref(false)
 // Someone who joins a private room just as its game ends keeps the list: the
 // others are on the result screen, not at the table.
 const atTable = computed(() => !!mpStore.currentGame && (mpStore.gameStatus === 'waiting' || mpStore.loungeShow)
-  && (mpStore.isPublicRoom || !mpStore.ghostInFinishedGame) && !loungeFailed.value)
+  && (mpStore.isPublicRoom || !mpStore.ghostInFinishedGame) && !loungeFailed.value && !settings.fast2d)
 const showSignOutConfirm = ref(false)
 const editingName = ref(false)
 const editTarget = ref<'room' | null>(null)
@@ -822,6 +829,9 @@ const stackingModes: { value: StackingMode; label: string; desc: string }[] = [
   { value: 'casual', label: 'CASUAL', desc: 'Anything goes — any draw card stacks on any other draw card' },
 ]
 
+const selectedRuleset = ref<'no_mercy' | 'classic'>('no_mercy')
+watch(() => mpStore.ruleset, (v) => { if (v) selectedRuleset.value = v }, { immediate: true })
+
 function modeLabel(m: StackingMode) {
   return stackingModes.find((x) => x.value === m)?.label || 'OFFICIAL'
 }
@@ -865,7 +875,7 @@ const currentModeDesc = computed(
 
 async function handleCreateGame() {
   roomEnded.value = false
-  await mpStore.createGame(selectedStackingMode.value)
+  await mpStore.createGame(selectedStackingMode.value, selectedRuleset.value)
 }
 
 // Re-read on mount: the lobby unmounts while a solo game plays, so returning

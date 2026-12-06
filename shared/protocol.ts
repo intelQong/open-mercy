@@ -1,4 +1,4 @@
-import type { Card, CardColor, StackingMode, TurnState } from './engine'
+import type { Card, CardColor, Ruleset, StackingMode, TurnState } from './engine'
 import type { LoungeAct } from './lounge'
 
 // --- Turn clock: the room plays a turn for anyone who lets it run out ---
@@ -29,6 +29,8 @@ export type IntentAction =
     | { kind: 'SKIP_SWAP' }
     | { kind: 'CALL_UNO' }
     | { kind: 'CATCH_UNO'; targetUserId: string }
+    | { kind: 'PLAY_DRAWN_CARD'; chosenColor?: CardColor }
+    | { kind: 'KEEP_DRAWN_CARD' }
 
 export type ClientMsg =
     | { t: 'auth'; token: string; name: string; skin?: string }
@@ -36,7 +38,7 @@ export type ClientMsg =
     | { t: 'leave' }
     | { t: 'rename'; name: string }
     | { t: 'kick'; userId: string }
-    | { t: 'start'; stackingMode?: StackingMode }
+    | { t: 'start'; stackingMode?: StackingMode; ruleset?: Ruleset }
     // Ask a player to this room. It rides the room socket rather than going
     // to Supabase from the client, because only the room can confirm the
     // sender is in it - see game-server/src/invites.ts.
@@ -111,7 +113,11 @@ export interface PersonalView {
     pendingDiscardAllCards: Card[] | null
     /** Only present for the player who drew a playable wild. */
     pendingDrawnWildCard: Card | null
+    /** Only present for the player who drew a playable classic card and may keep or play it. */
+    pendingDrawnPlayCard?: Card | null
     stackingMode: StackingMode
+    ruleset?: Ruleset
+    maxPlayers?: number
     winnerId: string | null
     /** Time left on the current turn when this snapshot was sent, as a duration
      *  so client clock skew cannot bend it. Absent or null = no clock running. */

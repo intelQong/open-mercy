@@ -15,7 +15,17 @@
         </p>
 
         <section class="rules-section">
-          <h3 class="rules-subhead">BASICS</h3>
+          <h3 class="rules-subhead">CLASSIC DECK (FRIENDS MODE)</h3>
+          <ul class="rules-list">
+            <li>Original 108-card deck: numbers 0-9, Skip, Reverse, Draw Two, Wild, Wild Draw Four.</li>
+            <li>Can't play? <strong>Draw 1 card.</strong> If it can be played, you may play it or keep it.</li>
+            <li><strong>No mercy meter</strong>, no 7-swap / 0-pass-all, no draw stacking. Draw Two and Wild Draw Four make the next player draw and lose their turn.</li>
+            <li>Forgot to call <strong>ONE!</strong> before being caught? <strong>+2 cards</strong>.</li>
+          </ul>
+        </section>
+
+        <section class="rules-section">
+          <h3 class="rules-subhead">NO MERCY BASICS</h3>
           <ul class="rules-list">
             <li>Play a card that matches the <strong>color</strong> or the <strong>number/symbol</strong> on the pile.</li>
             <li>Can't play? <strong>Draw</strong> from the deck. If the drawn card is playable it plays automatically.</li>

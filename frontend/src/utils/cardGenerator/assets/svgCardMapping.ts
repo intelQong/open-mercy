@@ -92,7 +92,15 @@ import wildTenDraw from '@/assets/cards-webp/wild-ten-draw.webp?url'
 import wildDrawSix from '@/assets/cards-webp/wild-draw-six.webp?url'
 import wildReverseFourDraw from '@/assets/cards-webp/wild-reverse-four-draw.webp?url'
 
+import classicWild from '@/assets/cards-classic/wild.svg?url'
+import classicWildDraw4 from '@/assets/cards-classic/wild-draw4.svg?url'
+import classicSevenRed from '@/assets/cards-classic/seven-red.svg?url'
+import classicSevenBlue from '@/assets/cards-classic/seven-blue.svg?url'
+import classicSevenGreen from '@/assets/cards-classic/seven-green.svg?url'
+import classicSevenYellow from '@/assets/cards-classic/seven-yellow.svg?url'
+
 import type { CardColor, CardType } from '@/types/card'
+import type { Ruleset } from '@engine'
 
 // Number cards mapping: [value][color]
 const NUMBER_SVGS: Record<number, Record<string, string>> = {
@@ -127,6 +135,13 @@ const WILD_SVGS: Record<string, string> = {
   wild: wildRoulette, // Use roulette as default wild
 }
 
+const CLASSIC_SEVEN_SVGS: Record<string, string> = {
+  red: classicSevenRed,
+  blue: classicSevenBlue,
+  green: classicSevenGreen,
+  yellow: classicSevenYellow,
+}
+
 /**
  * Get SVG content for a card
  * Now returns the exact color variant - no CSS filters needed!
@@ -134,16 +149,22 @@ const WILD_SVGS: Record<string, string> = {
 export function getCardSVG(
   cardType: CardType,
   value: number | undefined,
-  color: CardColor | 'wild'
+  color: CardColor | 'wild',
+  ruleset: Ruleset = 'no_mercy'
 ): string {
   // Wild cards - use specific wild SVGs
   if (cardType === 'wildReverseDraw4' || cardType === 'draw6' || 
       cardType === 'draw10' || cardType === 'wildColorRoulette' || cardType === 'wild') {
-    return WILD_SVGS[cardType] || wildRoulette
+    if (ruleset === 'classic' && cardType === 'wild') return classicWild
+    return WILD_SVGS[cardType] || (ruleset === 'classic' ? classicWild : wildRoulette)
   }
+  if (ruleset === 'classic' && cardType === 'draw4') return classicWildDraw4
   
   // Number cards - get exact color variant (including value 10 for "Play Again")
   if (cardType === 'number' && value !== undefined && value >= 0 && value <= 10) {
+    if (ruleset === 'classic' && value === 7 && color !== 'wild') {
+      return CLASSIC_SEVEN_SVGS[color] || classicSevenRed
+    }
     // Handle value 10 ("Play Again" modifier) - use a fallback since we don't have a specific SVG
     if (value === 10) {
       // Use number 1 as fallback for "10" cards, or we could use a generated number

@@ -5,10 +5,11 @@
  */
 
 import type { Card } from '@/types/card'
+import type { Ruleset } from '@engine'
 import { getCardImage } from './assets/cardImages'
 
-export function getCardImageUrl(card: Card): string {
-  return getCardImage(card)
+export function getCardImageUrl(card: Card, ruleset: Ruleset = 'no_mercy'): string {
+  return getCardImage(card, ruleset)
 }
 
 export function cardClassNames(card: Card, isPlayable: boolean): string {

@@ -78,6 +78,8 @@
       :direction="direction"
       :draw-stack="drawStack"
       :my-card-count="myHand.length"
+      :hide-mercy="mpStore.ruleset === 'classic'"
+      mercy-label="MERCY"
       @draw="handleDraw"
     >
       <template #draw-pile>
@@ -108,6 +110,7 @@
     <!-- Player Console Bar -->
     <PlayerConsoleBar
       :show-uno-button="showUnoButton"
+      :uno-label="mpStore.ruleset === 'classic' ? 'ONE!' : 'MERCY!'"
       @call-uno="handleCallUno"
     >
       <!-- Catch an opponent who forgot to call Mercy -->
@@ -169,6 +172,29 @@
       :card="mpStore.pendingDrawnWildCard"
       :color-counts="myColorCounts"
       @select="handleDrawnWildColorSelect"
+    />
+
+    <!-- Classic drawn-card choice: play or keep -->
+    <div v-if="mpStore.pendingDrawnPlayCard && isMyTurn" class="drawn-choice-overlay" role="dialog" aria-modal="true" aria-label="Drawn card">
+      <div class="drawn-choice-modal">
+        <p class="drawn-choice-eyebrow">DRAWN CARD</p>
+        <h2 class="drawn-choice-title">PLAY IT OR KEEP IT?</h2>
+        <div class="drawn-choice-card">
+          <CardView :card="mpStore.pendingDrawnPlayCard" :size="{ width: 140, height: 196 }" />
+        </div>
+        <div class="drawn-choice-actions">
+          <button class="drawn-choice-btn primary" @click="handlePlayDrawnCard">PLAY</button>
+          <button class="drawn-choice-btn secondary" @click="mpStore.keepDrawnCard()">KEEP</button>
+        </div>
+      </div>
+    </div>
+    <ColorPickerModal
+      v-if="showDrawnPlayColorPicker && mpStore.pendingDrawnPlayCard"
+      title="PLAY WILD"
+      subtitle="CHOOSE COLOR"
+      :card="mpStore.pendingDrawnPlayCard"
+      :color-counts="myColorCounts"
+      @select="handleDrawnPlayColorSelect"
     />
 
     <!-- Player Select Modal (for Number 7 swap - shows all active opponents) -->
@@ -287,6 +313,7 @@ import { useBadges } from '../../composables/useBadges'
 import { hasProfile } from '../../composables/useAvatars'
 import { preloadCardImages } from '../../utils/preloadCardImages'
 import CardPile from './CardPile.vue'
+import CardView from './Card.vue'
 import HandFan from './HandFan.vue'
 import OpponentChip from './OpponentChip.vue'
 import ColorPickerModal from './ColorPickerModal.vue'
@@ -322,6 +349,7 @@ const emit = defineEmits<{ (e: 'claim-account'): void }>()
 
 const mpStore = useMultiplayerStore()
 const authStore = useAuthStore()
+provide('game-ruleset', () => mpStore.ruleset)
 const voiceStore = useVoiceStore()
 
 // One speaker button per seat: hosts cut the mic for the whole room (shown
@@ -994,7 +1022,7 @@ async function handleColorSelect(color: CardColor) {
 // Predicate handed to HandFan so it can style/gate cards without owning game state.
 function canPlayFromHand(card: Card): boolean {
   if (!isMyTurn.value || !topCard.value) return false
-  return canPlayCard(card, topCard.value, currentColor.value, drawStack.value, mpStore.stackingMode)
+  return canPlayCard(card, topCard.value, currentColor.value, drawStack.value, mpStore.stackingMode, mpStore.ruleset)
 }
 
 // Handler for roulette color selection (victim choosing their fate)
@@ -1005,6 +1033,18 @@ async function handleRouletteColorSelect(color: CardColor) {
 // Handler for drawn wild card color selection
 async function handleDrawnWildColorSelect(color: CardColor) {
   await mpStore.playDrawnWildCard(color)
+}
+
+const showDrawnPlayColorPicker = ref(false)
+function handlePlayDrawnCard() {
+  const card = mpStore.pendingDrawnPlayCard
+  if (!card) return
+  if (card.color === 'wild') { showDrawnPlayColorPicker.value = true; return }
+  void mpStore.playDrawnCard()
+}
+function handleDrawnPlayColorSelect(color: CardColor) {
+  showDrawnPlayColorPicker.value = false
+  void mpStore.playDrawnCard(color)
 }
 
 // Handler for player swap (Number 7 card)
@@ -1259,4 +1299,29 @@ async function handleUpgrade() {
   .ko-stamp { animation: none; }
   .spectator-hud__dot { animation: none; }
 }
+
+.drawn-choice-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  background: rgba(0,0,0,0.72);
+  padding: 1rem;
+}
+.drawn-choice-modal {
+  width: min(92vw, 420px);
+  background: var(--bg-surface, #10161d);
+  border: 1px solid var(--border-hairline, rgba(255,255,255,0.16));
+  padding: 1.25rem;
+  text-align: center;
+  box-shadow: 0 20px 60px rgba(0,0,0,.45);
+}
+.drawn-choice-eyebrow { margin: 0 0 .35rem; font-size: .72rem; letter-spacing: .18em; color: var(--text-muted); }
+.drawn-choice-title { margin: 0 0 1rem; font-size: 1.4rem; line-height: 1.1; }
+.drawn-choice-card { display:flex; justify-content:center; margin: 0 0 1rem; }
+.drawn-choice-actions { display:flex; gap:.75rem; }
+.drawn-choice-btn { flex:1; min-height:48px; border:1px solid var(--border-hairline, rgba(255,255,255,.2)); font:inherit; font-weight:700; letter-spacing:.08em; cursor:pointer; }
+.drawn-choice-btn.primary { background: var(--color-neon-cyan, #00e5ff); color:#041014; }
+.drawn-choice-btn.secondary { background: transparent; color: var(--text-primary, #fff); }
 </style>

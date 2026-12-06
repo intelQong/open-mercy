@@ -99,6 +99,16 @@
                     : 'Following your system setting.'
                   : 'Forced — animations and screen effects disabled.' }}
               </p>
+              <div class="row" style="margin-top:.75rem">
+                <span class="row-label row-label--wide">FAST 2D MODE</span>
+                <button class="mute-btn" type="button" :class="{ muted: !settings.fast2d }" :aria-pressed="settings.fast2d" @click="settings.setFast2d(!settings.fast2d)">{{ settings.fast2d ? 'ON' : 'OFF' }}</button>
+              </div>
+              <p class="hint">Skips the 3D lounge for quicker joins on low-end devices.</p>
+              <div class="row" style="margin-top:.5rem">
+                <span class="row-label row-label--wide">LOW FX</span>
+                <button class="mute-btn" type="button" :class="{ muted: !settings.lowFx }" :aria-pressed="settings.lowFx" @click="settings.setLowFx(!settings.lowFx)">{{ settings.lowFx ? 'ON' : 'OFF' }}</button>
+              </div>
+              <p class="hint">Reduces heavy visual effects during matches.</p>
             </section>
 
             <!-- iPhone tab: no push here, only in the home-screen app -->

@@ -201,3 +201,45 @@ describe('saving a photo', () => {
         expect(avatarUrlFor(ME)).toBeNull()
     })
 })
+
+describe('owner-only bundled custom avatars', () => {
+    it('shows a bundled custom avatar ahead of an uploaded photo', async () => {
+        rpc.mockImplementation(async (_fn, args) => ({
+            data: args.ids.map(id => ({ id, avatar_version: 42, custom_avatar: id === ME ? 'owner-crown' : null })),
+            error: null,
+        }))
+        const { requestAvatars, avatarUrlFor, customAvatarUrl } = await fresh()
+        requestAvatars([ME, PHOTO])
+        await tick()
+        expect(avatarUrlFor(ME)).toBe(customAvatarUrl('owner-crown'))
+        expect(avatarUrlFor(PHOTO)).toContain('/42')
+    })
+
+    it('refuses unknown avatar ids before touching the database', async () => {
+        const { equipCustomAvatar } = await fresh()
+        expect((await equipCustomAvatar(ME, 'not-a-real-avatar')).error).toBe('Unknown custom avatar')
+        expect(update).not.toHaveBeenCalled()
+    })
+
+    it('surfaces the database refusing a non-owner', async () => {
+        update.mockResolvedValueOnce({ error: { message: 'custom avatars are owner-only' } })
+        const { equipCustomAvatar, avatarUrlFor } = await fresh()
+        expect((await equipCustomAvatar(ME, 'owner-crown')).error).toContain('owner-only')
+        expect(avatarUrlFor(ME)).toBeNull()
+    })
+
+    it('equips and clears for the owner', async () => {
+        const { equipCustomAvatar, avatarUrlFor, customAvatarUrl } = await fresh()
+        expect((await equipCustomAvatar(ME, 'owner-crown')).error).toBeNull()
+        expect(update).toHaveBeenCalledWith({ custom_avatar: 'owner-crown' }, ME)
+        expect(avatarUrlFor(ME)).toBe(customAvatarUrl('owner-crown'))
+        await equipCustomAvatar(ME, null)
+        expect(avatarUrlFor(ME)).toBeNull()
+    })
+
+    it('is not the owner when the rpc is missing', async () => {
+        const { checkCustomAvatarOwner, isCustomAvatarOwner } = await fresh()
+        expect(await checkCustomAvatarOwner()).toBe(false)
+        expect(isCustomAvatarOwner.value).toBe(false)
+    })
+})

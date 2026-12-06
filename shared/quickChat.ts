@@ -32,6 +32,19 @@ export const QUICK_CHAT: readonly QuickChatPhrase[] = [
     { id: 'e-skull', text: '💀', group: 'emoji' },
     { id: 'e-clap', text: '👏', group: 'emoji' },
     { id: 'e-shock', text: '😱', group: 'emoji' },
+    // Bengali (বাংলা) humorous auto-chat presets
+    { id: 'bn-hi', text: 'আসসালামু আলাইকুম! খেলায় নামলাম 😄', group: 'greet' },
+    { id: 'bn-ready', text: 'রেডি! আজ কেউ বাঁচবে না 😎', group: 'greet' },
+    { id: 'bn-gg', text: 'ভালো খেলা! GG', group: 'greet' },
+    { id: 'bn-wow', text: 'ওরে বাবা! এটা কী খেললে!', group: 'react' },
+    { id: 'bn-nooo', text: 'না না না! এটা কী হলো 😭', group: 'react' },
+    { id: 'bn-stack', text: 'কার্ডের পাহাড় বানালে কেন ভাই 😵', group: 'react' },
+    { id: 'bn-close', text: 'একদম কাছে ছিলাম!', group: 'react' },
+    { id: 'bn-lucky', text: 'আজ তোমার ভাগ্য on fire 🔥', group: 'react' },
+    { id: 'bn-hurry', text: 'ভাই চাল দাও, চা ঠান্ডা হয়ে যাবে ☕', group: 'nudge' },
+    { id: 'bn-yourturn', text: 'তোমার পালা, ঘুম ভাঙাও!', group: 'nudge' },
+    { id: 'bn-sorry', text: 'সরি ভাই, কার্ডটাই এমন 😅', group: 'sorry' },
+    { id: 'bn-mybad', text: 'আমার ভুল, মাফ করো!', group: 'sorry' },
 ]
 
 const BY_ID = new Map(QUICK_CHAT.map(p => [p.id, p]))

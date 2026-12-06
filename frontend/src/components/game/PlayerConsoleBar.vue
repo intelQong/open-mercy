@@ -12,15 +12,18 @@
       type="button"
       @click="$emit('call-uno')"
     >
-      MERCY!
+      {{ unoLabel }}
     </button>
   </div>
 </template>
 
 <script setup lang="ts">
-defineProps<{
+withDefaults(defineProps<{
   showUnoButton: boolean
-}>()
+  unoLabel?: string
+}>(), {
+  unoLabel: 'MERCY!',
+})
 
 defineEmits<{
   'call-uno': []

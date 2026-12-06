@@ -4,9 +4,10 @@
  * says, so these take `unknown`.
  */
 
-import type { CardColor, StackingMode } from '../../shared/engine'
+import type { CardColor, Ruleset, StackingMode } from '../../shared/engine'
 
 const STACKING_MODES: readonly StackingMode[] = ['official', 'house', 'casual']
+const RULESETS: readonly Ruleset[] = ['no_mercy', 'classic']
 const WILD_COLORS: readonly CardColor[] = ['red', 'yellow', 'green', 'blue']
 
 export const NAME_MAX = 40
@@ -14,6 +15,10 @@ export const SKIN_MAX = 32
 
 export function isStackingMode(v: unknown): v is StackingMode {
     return typeof v === 'string' && (STACKING_MODES as readonly string[]).includes(v)
+}
+
+export function isRuleset(v: unknown): v is Ruleset {
+    return typeof v === 'string' && (RULESETS as readonly string[]).includes(v)
 }
 
 /** The colour a wild may be declared as. 'wild' itself is not one. */

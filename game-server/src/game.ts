@@ -1,5 +1,5 @@
 import * as engine from '../../shared/engine'
-import type { Card, EngineEvent, EngineState, StackingMode } from '../../shared/engine'
+import type { Card, EngineEvent, EngineState, Ruleset, StackingMode } from '../../shared/engine'
 import { chooseCard, chooseDiscardAllTop, chooseSwapTarget, chooseWildColor, wantsSwap, type BotProfile } from '../../shared/engine/bot'
 import { MAX_TURN_TIMEOUTS, type GameEvent, type IntentAction, type PersonalView, type SnapshotPlayer } from './protocol'
 import { isWildColor } from './validate'
@@ -29,6 +29,8 @@ export interface GameRecord {
     engine: EngineState
     /** Card drawn via draw-until-playable that is a wild — waiting for its color. */
     pendingDrawnWildCardId: string | null
+    /** Classic play-or-keep: the one drawn playable card awaiting the player's choice. */
+    pendingDrawnPlayCardId?: string | null
     startedAt: number
     /** Per-player stats, persisted to game_results at game end. */
     stats?: Record<string, PlayerGameStats>
@@ -104,10 +106,14 @@ export interface IntentResult {
 }
 
 /** Deal and start a game for the seated players (roster join order = seats). */
-export function startGame(players: SeatedPlayer[], stackingMode: StackingMode): { game: GameRecord; events: GameEvent[] } {
+export function startGame(
+    players: SeatedPlayer[],
+    stackingMode: StackingMode,
+    ruleset: Ruleset = 'no_mercy'
+): { game: GameRecord; events: GameEvent[] } {
     const s: EngineState = {
         players: players.map(p => ({ id: p.userId, name: p.name, hand: [], isEliminated: false, score: 0 })),
-        deck: engine.shuffleDeck(engine.generateFullDeck()),
+        deck: engine.shuffleDeck(engine.generateFullDeck(ruleset)),
         discardPile: [],
         currentPlayerIndex: 0,
         direction: 1,
@@ -121,6 +127,7 @@ export function startGame(players: SeatedPlayer[], stackingMode: StackingMode): 
         swapInitiatorId: null,
         hasCalledUno: {},
         stackingMode,
+        ruleset,
     }
 
     // Server-side deal: hands never leave this object except to their owner.
@@ -140,7 +147,7 @@ export function startGame(players: SeatedPlayer[], stackingMode: StackingMode): 
     }
 
     return {
-        game: { engine: s, pendingDrawnWildCardId: null, startedAt: Date.now(), stats, resultsLogged: false },
+        game: { engine: s, pendingDrawnWildCardId: null, pendingDrawnPlayCardId: null, startedAt: Date.now(), stats, resultsLogged: false },
         events: [{ t: 'STARTED' }, ...translateEngineEvents(ev)],
     }
 }
@@ -211,6 +218,35 @@ export function applyIntent(game: GameRecord, userId: string, action: IntentActi
             }
         }
 
+        case 'PLAY_DRAWN_CARD': {
+            if (s.turnState !== 'CHOOSING_DRAWN_PLAY' || !game.pendingDrawnPlayCardId) return invalid
+            const cardId = game.pendingDrawnPlayCardId
+            const card = engine.currentPlayer(s)?.hand.find(c => c.id === cardId)
+            if (!card) return invalid
+            if (action.chosenColor !== undefined && !isWildColor(action.chosenColor)) return invalid
+            if (card.color === 'wild' && action.chosenColor === undefined) return invalid
+            game.pendingDrawnPlayCardId = null
+            s.turnState = 'WAITING_FOR_ACTION'
+            const res = engine.playCard(s, userId, cardId, { selectedColor: action.chosenColor })
+            if (!res.ok) return invalid
+            return {
+                ok: true,
+                events: [
+                    { t: 'CARD_PLAYED', by: userId, card, chosenColor: action.chosenColor },
+                    ...translateEngineEvents(res.events),
+                ],
+            }
+        }
+
+        case 'KEEP_DRAWN_CARD': {
+            if (s.turnState !== 'CHOOSING_DRAWN_PLAY' || !game.pendingDrawnPlayCardId) return invalid
+            game.pendingDrawnPlayCardId = null
+            s.turnState = 'WAITING_FOR_ACTION'
+            const ev: EngineEvent[] = []
+            engine.advanceTurn(s, ev)
+            return { ok: true, events: translateEngineEvents(ev) }
+        }
+
         case 'SET_ROULETTE_COLOR': {
             if (!isWildColor(action.color)) return invalid
             if (!engine.setRouletteColor(s, action.color)) return invalid
@@ -258,10 +294,11 @@ export function applyIntent(game: GameRecord, userId: string, action: IntentActi
 }
 
 /**
- * DRAW resolves server-side exactly like single-player:
- *  - facing a stack: draw it all (mercy may fire mid-stack), then pass the turn
- *  - otherwise: draw until playable; a playable non-wild auto-plays, a playable
- *    wild parks in CHOOSING_DRAWN_WILD_COLOR for the owner's color choice
+ * DRAW resolves server-side:
+ *  - Classic: draw exactly 1 card; playable card parks in CHOOSING_DRAWN_PLAY.
+ *  - No Mercy facing a stack: draw it all (mercy may fire mid-stack), then pass.
+ *  - No Mercy otherwise: draw until playable; a playable non-wild auto-plays,
+ *    a playable wild parks in CHOOSING_DRAWN_WILD_COLOR for the owner's color choice.
  */
 function resolveDraw(game: GameRecord, userId: string): IntentResult {
     const s = game.engine
@@ -269,6 +306,19 @@ function resolveDraw(game: GameRecord, userId: string): IntentResult {
     const events: GameEvent[] = []
     const player = engine.currentPlayer(s)
     if (!player) return { ok: false, errorCode: 'invalid-intent', events: [] }
+
+    if (s.ruleset === 'classic') {
+        const { drawn: card } = engine.drawOneClassicCard(s, userId, ev)
+        if (card && s.turnState === 'CHOOSING_DRAWN_PLAY') {
+            game.pendingDrawnPlayCardId = card.id
+        }
+        const drawnCards = ev.filter((e): e is Extract<EngineEvent, { t: 'DRAW' }> => e.t === 'DRAW' && e.playerId === userId).map(e => e.card)
+        return {
+            ok: true,
+            events: [...events, ...translateEngineEvents(ev)],
+            privateEvents: drawnCards.length ? [{ userId, events: [{ t: 'YOU_DREW', cards: drawnCards }] }] : [],
+        }
+    }
 
     if (s.drawStack > 0) {
         const count = s.drawStack
@@ -290,7 +340,7 @@ function resolveDraw(game: GameRecord, userId: string): IntentResult {
         const card = engine.drawCardToHand(s, userId, ev)
         if (!card) { engine.advanceTurn(s, ev); break }
         if (player.isEliminated || s.gameState === 'GAME_OVER') break
-        if (engine.canPlayCard(card, top, s.currentColor, 0, s.stackingMode)) {
+        if (engine.canPlayCard(card, top, s.currentColor, 0, s.stackingMode, s.ruleset)) {
             // Color Roulette's colour is the victim's call, so it plays straight through.
             if (card.color === 'wild' && card.type !== 'wildColorRoulette') {
                 game.pendingDrawnWildCardId = card.id
@@ -363,6 +413,7 @@ function obviousChoice(game: GameRecord, hand: Card[]): IntentAction | null {
     if (s.turnState === 'CHOOSING_DRAWN_WILD_COLOR' && game.pendingDrawnWildCardId) {
         return { kind: 'CHOOSE_DRAWN_WILD_COLOR', color: engine.getWildCardColor(hand) }
     }
+    if (s.turnState === 'CHOOSING_DRAWN_PLAY') return { kind: 'KEEP_DRAWN_CARD' }
     if (s.turnState === 'CHOOSING_PLAYER_TO_SWAP') return { kind: 'SKIP_SWAP' }
     if (s.turnState === 'CHOOSING_DISCARD_ALL_TOP' && s.pendingDiscardAllCards[0]) {
         return { kind: 'PICK_DISCARD_ALL_TOP', cardId: s.pendingDiscardAllCards[0].id }
@@ -392,7 +443,7 @@ function autoPlayTurn(game: GameRecord, userId: string, profile: BotProfile = AU
         let action: IntentAction | null
         if (s.turnState === 'WAITING_FOR_ACTION') {
             const top = engine.topCard(s)
-            const playable = top ? me.hand.filter(c => engine.canPlayCard(c, top, s.currentColor, s.drawStack, s.stackingMode)) : []
+            const playable = top ? me.hand.filter(c => engine.canPlayCard(c, top, s.currentColor, s.drawStack, s.stackingMode, s.ruleset)) : []
             const card = chooseCard({ playable, drawStack: s.drawStack, opponents, self: me }, profile, rng)
             // Color Roulette's colour is the victim's call, so it carries none.
             const color = card?.color === 'wild' && card.type !== 'wildColorRoulette'
@@ -406,13 +457,23 @@ function autoPlayTurn(game: GameRecord, userId: string, profile: BotProfile = AU
                 : { kind: 'SKIP_SWAP' }
         } else if (s.turnState === 'CHOOSING_DISCARD_ALL_TOP' && s.pendingDiscardAllCards.length) {
             action = { kind: 'PICK_DISCARD_ALL_TOP', cardId: chooseDiscardAllTop(s.pendingDiscardAllCards, profile, rng).id }
+        } else if (s.turnState === 'CHOOSING_DRAWN_PLAY') {
+            const drawn = me.hand.find(c => c.id === game.pendingDrawnPlayCardId)
+            if (drawn) {
+                const chosenColor = drawn.color === 'wild' ? chooseWildColor(me.hand.filter(c => c.id !== drawn.id), profile, rng) : undefined
+                action = { kind: 'PLAY_DRAWN_CARD', chosenColor }
+            } else {
+                action = { kind: 'KEEP_DRAWN_CARD' }
+            }
         } else {
             action = obviousChoice(game, me.hand)
         }
         if (!action) break
         let res = applyIntent(game, userId, action)
         if (!res.ok) {
-            const fallback: IntentAction | null = action.kind === 'PLAY_CARD' ? { kind: 'DRAW' } : obviousChoice(game, me.hand)
+            const fallback: IntentAction | null = action.kind === 'PLAY_CARD' || action.kind === 'PLAY_DRAWN_CARD'
+                ? (s.turnState === 'CHOOSING_DRAWN_PLAY' ? { kind: 'KEEP_DRAWN_CARD' } : { kind: 'DRAW' })
+                : obviousChoice(game, me.hand)
             if (fallback) res = applyIntent(game, userId, fallback)
         }
         out.push(...res.events)
@@ -595,16 +656,20 @@ async function postResults(rows: Record<string, unknown>[], env: ResultsEnv): Pr
     }
 }
 
-/** Draw-10 penalty for a caught UNO miss. Window validation is the room's job. */
+/** UNO penalty for a caught miss. Classic: +2, No Mercy: +10. Window validation is the room's job. */
 export function applyUnoCatch(game: GameRecord, targetUserId: string): GameEvent[] {
     const ev: EngineEvent[] = []
-    engine.penalizeUnoDraws(game.engine, targetUserId, 10, ev)
+    engine.penalizeUnoDraws(game.engine, targetUserId, engine.unoPenaltyCount(game.engine.ruleset), ev)
     return [{ t: 'UNO_PENALTY', playerId: targetUserId }, ...translateEngineEvents(ev)]
 }
 
 /** Kick / permanent leave: force-eliminate the seat. Returns null if there was nothing to do. */
 export function forceEliminate(game: GameRecord, userId: string): GameEvent[] | null {
     const ev: EngineEvent[] = []
+    if (game.engine.currentPlayerIndex >= 0 && game.engine.players[game.engine.currentPlayerIndex]?.id === userId) {
+        game.pendingDrawnPlayCardId = null
+        game.pendingDrawnWildCardId = null
+    }
     if (!engine.eliminatePlayer(game.engine, userId, ev)) return null
     game.hadKick = true
     return translateEngineEvents(ev)
@@ -678,7 +743,10 @@ export function personalView(
             rouletteTargetColor: null,
             pendingDiscardAllCards: null,
             pendingDrawnWildCard: null,
+            pendingDrawnPlayCard: null,
             stackingMode: 'official',
+            ruleset: 'no_mercy',
+            maxPlayers: roster.length <= 7 ? 7 : 20,
             winnerId: null,
         }
     }
@@ -703,6 +771,9 @@ export function personalView(
     const pendingWild = game.pendingDrawnWildCardId && isChooser
         ? me?.hand.find(c => c.id === game.pendingDrawnWildCardId) ?? null
         : null
+    const pendingDrawnPlayCard = game.pendingDrawnPlayCardId && isChooser
+        ? me?.hand.find(c => c.id === game.pendingDrawnPlayCardId) ?? null
+        : null
 
     return {
         status: roomStatus,
@@ -721,7 +792,10 @@ export function personalView(
         rouletteTargetColor: s.rouletteTargetColor,
         pendingDiscardAllCards: isChooser && s.turnState === 'CHOOSING_DISCARD_ALL_TOP' ? s.pendingDiscardAllCards : null,
         pendingDrawnWildCard: pendingWild,
+        pendingDrawnPlayCard,
         stackingMode: s.stackingMode,
+        ruleset: s.ruleset ?? 'no_mercy',
+        maxPlayers: (s.ruleset === 'classic' ? 6 : 20),
         winnerId: s.winnerId,
     }
 }

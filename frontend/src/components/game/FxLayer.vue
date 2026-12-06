@@ -20,6 +20,7 @@ import {
 } from '../../composables/fx/useFxCanvas'
 import { burstImpactParticles } from '../../composables/useGameFeel'
 import { useMotion } from '../../composables/useMotion'
+import { useSettingsStore } from '../../stores/settingsStore'
 
 const showDebug =
   typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('fx') === '1'
@@ -33,7 +34,12 @@ const EDGE_GLOW: Record<FxColor, string> = {
 }
 
 const fx = useGameFx()
+const settings = useSettingsStore()
 const unsubs: Array<() => void> = []
+
+function fxDisabled(): boolean {
+  return useMotion().reduced || settings.lowFx
+}
 
 function center(el: HTMLElement): { x: number; y: number } {
   const r = el.getBoundingClientRect()
@@ -103,6 +109,7 @@ onMounted(() => {
     // Card landed on the pile. WebGL burst when the canvas is up, DOM shards
     // (useGameFeel) as the reduced/low-tier/context-loss fallback.
     fx.on('impact', ({ originEl, color, power }) => {
+      if (fxDisabled()) return
       if (isFxCanvasAvailable()) {
         const c = center(originEl)
         burst(c.x, c.y, color, power ? 20 : 10)
@@ -113,6 +120,7 @@ onMounted(() => {
     // Power card slam: shockwave ring + a screen-edge flash. The burst comes
     // from the paired `impact` emit, so this adds only the heavier layer.
     fx.on('slam', ({ originEl, color, magnitude }) => {
+      if (fxDisabled()) return
       edgeFlash(color)
       if (!isFxCanvasAvailable()) return
       const c = center(originEl)
@@ -120,23 +128,26 @@ onMounted(() => {
     }),
     // Draw stack eaten: particle spray from the pile toward the victim seat.
     fx.on('stackSpray', ({ fromEl, toEl, color, count }) => {
+      if (fxDisabled()) return
       if (!isFxCanvasAvailable()) return
       const a = center(fromEl)
       const b = center(toEl)
       spray(a.x, a.y, b.x, b.y, color, count * 3)
     }),
     // Ambient table heat, anchored to the discard pile.
-    fx.on('heat', ({ level }) => setHeat(level, discardCenter() ?? undefined)),
+    fx.on('heat', ({ level }) => { if (!fxDisabled()) setHeat(level, discardCenter() ?? undefined) }),
     // Wild colour chosen: a wash + a big ring in the new colour.
     fx.on('colorFlood', ({ color }) => {
+      if (fxDisabled()) return
       colorWash(color)
       const c = discardCenter()
       if (c && isFxCanvasAvailable()) shockwave(c.x, c.y, color, 520, 0.8)
     }),
     // Player KO'd: white flash + a beat of desaturation.
-    fx.on('ko', () => koFlash()),
+    fx.on('ko', () => { if (!fxDisabled()) koFlash() }),
     // Victory: confetti from the winner's card, or screen centre.
     fx.on('confetti', ({ originEl }) => {
+      if (fxDisabled()) return
       if (!isFxCanvasAvailable()) return
       const c = originEl
         ? { x: originEl.getBoundingClientRect().left + originEl.getBoundingClientRect().width / 2, y: originEl.getBoundingClientRect().top + originEl.getBoundingClientRect().height / 2 }

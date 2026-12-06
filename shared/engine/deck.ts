@@ -1,4 +1,4 @@
-import type { Card, CardColor, CardType, Rng } from './types'
+import type { Card, CardColor, CardType, Rng, Ruleset } from './types'
 
 let idCounter = 0
 
@@ -12,10 +12,32 @@ function createCard(color: CardColor, type: CardType, value?: number): Card {
     }
 }
 
-export function generateFullDeck(): Card[] {
+export function generateFullDeck(ruleset: Ruleset = 'no_mercy'): Card[] {
     idCounter = 0
     const deck: Card[] = []
     const colors: CardColor[] = ['red', 'blue', 'green', 'yellow']
+
+    if (ruleset === 'classic') {
+        // Standard 108-card deck: one 0 and two 1-9 per color (76),
+        // two each of Skip/Reverse/Draw 2 per color (24), 4 Wild + 4 Wild Draw 4 (8).
+        colors.forEach(color => {
+            deck.push(createCard(color, 'number', 0))
+            for (let i = 1; i <= 9; i++) {
+                deck.push(createCard(color, 'number', i))
+                deck.push(createCard(color, 'number', i))
+            }
+            for (let i = 0; i < 2; i++) {
+                deck.push(createCard(color, 'skip'))
+                deck.push(createCard(color, 'reverse'))
+                deck.push(createCard(color, 'draw2'))
+            }
+        })
+        for (let i = 0; i < 4; i++) {
+            deck.push(createCard('wild', 'wild'))
+            deck.push(createCard('wild', 'draw4'))
+        }
+        return deck
+    }
 
     // Mattel's UNO Show 'Em No Mercy box (HWV18): 168 cards, no plain Wild.
     colors.forEach(color => {

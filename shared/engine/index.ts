@@ -6,6 +6,7 @@ export type {
     GameState,
     TurnState,
     StackingMode,
+    Ruleset,
     Rng,
     EngineState,
     EngineEvent,
@@ -20,8 +21,10 @@ export {
 
 export {
     DEFAULT_STACKING_MODE,
+    ALLOW_ANYTIME_WILD_DRAW4,
     canPlayCard,
     getDrawValue,
+    unoPenaltyCount,
     getNextPlayerIndex,
     calculateNextPlayerIndex,
     calculateScore,
@@ -37,6 +40,7 @@ export {
     topCard,
     drawCardFromDeck,
     drawCardToHand,
+    drawOneClassicCard,
     checkMercyElimination,
     eliminatePlayer,
     endGame,

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { MAX_PLAYERS, SEAT_GRACE_MS, canSeat, doorVerdict } from './seats'
+import { CLASSIC_MAX_PLAYERS, MAX_PLAYERS, SEAT_GRACE_MS, canSeat, doorVerdict } from './seats'
 
 function rosterOf(n: number): Record<string, unknown> {
     return Object.fromEntries(Array.from({ length: n }, (_, i) => [`u-${i}`, { name: `P${i}` }]))
@@ -52,5 +52,22 @@ describe('doorVerdict', () => {
     it('never hands on a seat in a private room or a running game', () => {
         expect(doorVerdict({ ...base, isPublic: false, userId: 'new', rosterIds: Object.keys(rosterOf(MAX_PLAYERS)), liveIds: [] })).toEqual({ seat: false })
         expect(doorVerdict({ ...base, phase: 'playing', userId: 'new', rosterIds: seven, liveIds: live(['u-1']) })).toEqual({ seat: false })
+    })
+})
+
+describe('doorVerdict classic cap', () => {
+    const six = Object.keys(rosterOf(CLASSIC_MAX_PLAYERS))
+    const base = { isPublic: false, phase: 'lobby' as const, now: 0, goneAt: {}, rosterIds: six, liveIds: six }
+
+    it('turns away a 7th player from a private classic room', () => {
+        expect(doorVerdict({ ...base, userId: 'new', maxPlayers: CLASSIC_MAX_PLAYERS })).toEqual({ seat: false })
+    })
+
+    it('still lets a seated player back into a full classic room', () => {
+        expect(doorVerdict({ ...base, userId: 'u-0', maxPlayers: CLASSIC_MAX_PLAYERS })).toEqual({ seat: true })
+    })
+
+    it('keeps the 20-seat default when no cap is given', () => {
+        expect(doorVerdict({ ...base, userId: 'new' })).toEqual({ seat: true })
     })
 })

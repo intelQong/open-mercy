@@ -1,6 +1,7 @@
 /** Room capacity, enforced at the door. The product claim ("2 to 20
  * players") lives in frontend copy; this is the only place it's real. */
 export const MAX_PLAYERS = 20
+export const CLASSIC_MAX_PLAYERS = 6
 
 export { PUBLIC_SEATS } from '../../shared/lounge'
 import { PUBLIC_SEATS } from '../../shared/lounge'
@@ -30,10 +31,12 @@ export function doorVerdict(input: {
     isPublic: boolean
     phase: 'lobby' | 'playing' | 'finished'
     now: number
+    maxPlayers?: number
 }): { seat: true; evict?: string } | { seat: false } {
+    const cap = input.isPublic ? PUBLIC_SEATS : (input.maxPlayers ?? MAX_PLAYERS)
     const roster = Object.fromEntries(input.rosterIds.map((id) => [id, true]))
     if (input.userId in roster) return { seat: true }
-    if (canSeat(roster, input.userId, input.isPublic ? PUBLIC_SEATS : MAX_PLAYERS)) return { seat: true }
+    if (canSeat(roster, input.userId, cap)) return { seat: true }
     if (!input.isPublic || input.phase !== 'lobby') return { seat: false }
     const live = new Set(input.liveIds)
     const evict = input.rosterIds.find((id) => !live.has(id) && input.now - (input.goneAt[id] ?? 0) > SEAT_GRACE_MS)

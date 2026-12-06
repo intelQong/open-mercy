@@ -29,6 +29,18 @@
     <Transition name="qc-sheet">
       <div v-if="open" class="qc-backdrop" @click.self="open = false">
         <div ref="sheetEl" class="qc-sheet" role="dialog" aria-modal="true" aria-label="Quick chat" tabindex="-1">
+          <div class="qc-auto">
+            <button class="qc-auto-toggle" type="button" @click="showAuto = !showAuto">
+              <span>Auto chat {{ autoCfg.enabled ? 'ON' : 'OFF' }}</span>
+              <span class="qc-auto-caret">{{ showAuto ? '▴' : '▾' }}</span>
+            </button>
+            <div v-if="showAuto" class="qc-auto-panel">
+              <label class="qc-auto-row"><input type="checkbox" :checked="autoCfg.enabled" @change="setAuto({ enabled: ($event.target as any).checked })"> Enable auto messages</label>
+              <label class="qc-auto-row"><input type="checkbox" :checked="autoCfg.bn" @change="setAuto({ bn: ($event.target as any).checked })"> Bengali (বাংলা)</label>
+              <label class="qc-auto-row"><input type="checkbox" :checked="autoCfg.en" @change="setAuto({ en: ($event.target as any).checked })"> English</label>
+              <p class="qc-auto-note">Sends a random preset when moments happen (rate-limited).</p>
+            </div>
+          </div>
           <div ref="logEl" class="qc-log">
             <p v-if="!mpStore.chatLog.length" class="qc-log-empty">
               Say something - the whole table sees it.
@@ -83,6 +95,7 @@ import { QUICK_CHAT, type QuickChatGroup } from '@quickChat'
 import { useMultiplayerStore } from '../stores/multiplayerStore'
 import { useAuthStore } from '../stores/authStore'
 import { useInertApp } from '../composables/useInertApp'
+import { loadAutoChatConfig, saveAutoChatConfig, pickAutoChatPhrase, type AutoChatConfig, type AutoChatSituation } from '../utils/autoChat'
 
 const mpStore = useMultiplayerStore()
 const authStore = useAuthStore()
@@ -91,6 +104,27 @@ const myId = computed(() => authStore.user?.id ?? null)
 const GROUPS: QuickChatGroup[] = ['greet', 'react', 'nudge', 'sorry', 'emoji']
 function byGroup(group: QuickChatGroup) {
   return QUICK_CHAT.filter(p => p.group === group)
+}
+
+const autoCfg = ref<AutoChatConfig>(loadAutoChatConfig())
+const showAuto = ref(false)
+let lastAutoAt = 0
+function setAuto(patch: Partial<AutoChatConfig>) {
+  autoCfg.value = { ...autoCfg.value, ...patch, situations: { ...autoCfg.value.situations, ...(patch.situations ?? {}) } }
+  saveAutoChatConfig(autoCfg.value)
+}
+function tryAuto(situation: AutoChatSituation) {
+  const now = Date.now()
+  if (now - lastAutoAt < autoCfg.value.cooldownMs) return
+  const id = pickAutoChatPhrase(situation, autoCfg.value)
+  if (!id) return
+  // respect same send window as manual quick chat
+  const t = Date.now()
+  while (sendTimes.length && t - sendTimes[0]! >= 5_000) sendTimes.shift()
+  if (sendTimes.length >= 3) return
+  mpStore.sendChat(id)
+  sendTimes.push(t)
+  lastAutoAt = now
 }
 
 // --- Sheet, unread dot, send cooldown ---
@@ -199,6 +233,46 @@ watch(() => mpStore.lastChat, (m) => {
   timers.push(handle)
 })
 
+
+let prevGameStatus: string | null = null
+let prevStackN = 0
+let prevMercyN = 0
+
+watch(() => mpStore.gameStatus, (s) => {
+  if (s === 'playing' && prevGameStatus !== 'playing') tryAuto('game_start')
+  prevGameStatus = s
+})
+
+watch(() => mpStore.lastAction?.n, () => {
+  const a = mpStore.lastAction
+  if (!a) return
+  const mine = a.text.startsWith('You ') || a.text.startsWith('You\'')
+  if (a.text.includes('draws 2')) tryAuto(mine ? 'play_draw2' : 'got_big_draw')
+  else if (a.text.includes('draws 4') || a.text.includes('draws 6') || a.text.includes('draws 10')) tryAuto(mine ? 'play_draw4' : 'got_big_draw')
+  if (mine && a.text.includes('Played wild')) tryAuto('play_wild')
+})
+
+watch(() => mpStore.lastStackEaten?.n, (n) => {
+  if (!n || n === prevStackN) return
+  prevStackN = n
+  const e = mpStore.lastStackEaten
+  if (e && e.playerId === myId.value && e.amount >= 4) tryAuto('got_big_draw')
+})
+
+watch(() => mpStore.lastMercyCall?.n, (n) => {
+  if (!n || n === prevMercyN) return
+  prevMercyN = n
+  const e = mpStore.lastMercyCall
+  if (e && e.playerId === myId.value) tryAuto('uno_called')
+})
+
+watch(() => mpStore.currentGame?.status, (s) => {
+  if (s !== 'finished') return
+  const winner = (mpStore.currentGame as any)?.winnerId
+  if (!winner || !myId.value) return
+  if (winner === myId.value) tryAuto('i_won')
+  else tryAuto('i_lost')
+})
 onUnmounted(() => {
   timers.forEach(clearTimeout)
   if (coolTimer) clearTimeout(coolTimer)
@@ -405,4 +479,11 @@ onUnmounted(() => {
 .qc-sheet-leave-to { opacity: 0; }
 .qc-sheet-enter-from .qc-sheet,
 .qc-sheet-leave-to .qc-sheet { transform: translateY(40px); }
+
+.qc-auto { border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); }
+.qc-auto-toggle { width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; background:transparent; color:var(--text-secondary); border:0; font:inherit; cursor:pointer; }
+.qc-auto-panel { padding: 0 10px 10px; display:flex; flex-direction:column; gap:6px; }
+.qc-auto-row { display:flex; align-items:center; gap:8px; font-size:0.78rem; color:var(--text-secondary); }
+.qc-auto-note { margin:4px 0 0; font-size:0.68rem; color:var(--text-muted, #8b8b93); }
+.qc-auto-caret { color: var(--text-muted, #8b8b93); }
 </style>

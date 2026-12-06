@@ -5,13 +5,13 @@ import type { ClientMsg, GameEvent, PresencePlayer, ServerMsg } from './protocol
 import { applyIntent, applyUnoCatch, clearTimeouts, forceEliminate, persistResults, personalView, playHouseTurn, retryResults, startGame, timeOutTurn, updateStats, viewEventFor, type GameRecord, type ResultBatch } from './game'
 import { dueTimeout, nextTurnClock } from './turnClock'
 import { dirCodes, dirRegister, liveTables, normalizeDir } from './directory'
-import { cleanName, cleanSkin, isStackingMode } from './validate'
+import { cleanName, cleanSkin, isRuleset, isStackingMode } from './validate'
 import { newBucket, socketVerdict, type Bucket } from './socketLimit'
 import { createAllowed } from './createLimit'
 import { addParticipant, createMeeting, deactivateMeeting, voiceConfigured, type VoiceEnv } from './voice'
 import { gcWindowMs } from './roomGc'
 import { ROOM_CODE_ALPHABET, isRoomCode, normalizeRoomCode } from '../../shared/roomCode'
-import { doorVerdict, PUBLIC_SEATS } from './seats'
+import { CLASSIC_MAX_PLAYERS, doorVerdict, MAX_PLAYERS, PUBLIC_SEATS } from './seats'
 import { NEXT_DEAL_MS, autoStartTick, canDeal, hostStartTick } from './autoStart'
 import { houseClockFor, housePlanAtDeal, houseStep, leavesTable, newHouseSeat, thinkMs, walkDelayMs, type HouseSeat } from './house'
 import { chatAllowed, loungeAllowed } from './chatLimit'
@@ -151,8 +151,11 @@ export default {
                 method: 'POST', body: JSON.stringify({ userId: creator.userId }),
             })
             if (!(await allowed.json<boolean>())) return withCors(new Response('too many rooms', { status: 429 }), req)
-            const opts = await req.json<{ public?: boolean; stackingMode?: string }>().catch(() => ({} as { public?: boolean; stackingMode?: string }))
+            const opts = await req.json<{ public?: boolean; stackingMode?: string; ruleset?: string }>().catch(() => ({} as { public?: boolean; stackingMode?: string; ruleset?: string }))
             const stackingMode: StackingMode = isStackingMode(opts.stackingMode) ? opts.stackingMode : 'official'
+            const isPublic = !!opts.public
+            const ruleset = !isPublic && isRuleset(opts.ruleset) ? opts.ruleset : 'no_mercy'
+            const maxPlayers = isPublic ? PUBLIC_SEATS : (ruleset === 'classic' ? CLASSIC_MAX_PLAYERS : MAX_PLAYERS)
             const code = generateRoomCode()
             const timings = await Promise.all(
                 Array.from({ length: CANDIDATES }, async (_, i) => {
@@ -169,9 +172,9 @@ export default {
             const winner = timings[0]!
             await candidateStub(env, code, winner.i).fetch('https://do/activate', {
                 method: 'POST',
-                body: JSON.stringify({ code, hostUserId: creator.userId, stackingMode, isPublic: !!opts.public }),
+                body: JSON.stringify({ code, hostUserId: creator.userId, stackingMode, isPublic, ruleset, maxPlayers }),
             })
-            if (opts.public) {
+            if (isPublic) {
                 await directoryStub(env).fetch('https://do/dir-register', { method: 'POST', body: JSON.stringify({ code }) })
             }
             return withCors(Response.json({ code, placementMs: winner.ms }), req)
@@ -263,6 +266,8 @@ interface RoomRecord {
     createdAt: number
     hostUserId: string
     stackingMode: string
+    ruleset?: 'no_mercy' | 'classic'
+    maxPlayers?: number
     isPublic: boolean
     /** RealtimeKit meeting backing this room's voice channel; created lazily. */
     voiceMeetingId?: string
@@ -624,12 +629,12 @@ export class GameRoomDO {
     }
 
     /** Deal a private room to everyone connected; false with fewer than two. */
-    private async dealPrivate(mode: StackingMode): Promise<boolean> {
+    private async dealPrivate(mode: StackingMode, ruleset: 'no_mercy' | 'classic' = 'no_mercy'): Promise<boolean> {
         const roster = await this.rosterList()
         const connected = new Set(this.roomSockets().map(s => s.userId))
         const seated = roster.filter(r => connected.has(r.userId))
         if (seated.length < 2) return false
-        const { game, events } = startGame(seated, mode)
+        const { game, events } = startGame(seated, mode, ruleset)
         this.game = game
         // Disarm a count still running so the alarm doesn't fire into a running game.
         const t = await this.getTimers()
@@ -676,7 +681,14 @@ export class GameRoomDO {
         // Same id scheme as game_results rows — distinct per dealt game.
         const gameId = this.game && roomRec ? `do-${roomRec.code}-${this.game.startedAt}` : null
         const view = personalView(this.game ?? null, this.roomStatus(), userId, roster, connected, roomRec?.hostUserId ?? null, gameId)
-        if (!this.game && roomRec) view.stackingMode = roomRec.stackingMode as StackingMode
+        if (!this.game && roomRec) {
+            view.stackingMode = roomRec.stackingMode as StackingMode
+            view.ruleset = roomRec.ruleset ?? 'no_mercy'
+            view.maxPlayers = roomRec.maxPlayers ?? (roomRec.isPublic ? PUBLIC_SEATS : MAX_PLAYERS)
+        } else if (roomRec) {
+            view.ruleset = this.game?.engine.ruleset ?? roomRec.ruleset ?? 'no_mercy'
+            view.maxPlayers = roomRec.maxPlayers ?? (roomRec.isPublic ? PUBLIC_SEATS : (view.ruleset === 'classic' ? CLASSIC_MAX_PLAYERS : MAX_PLAYERS))
+        }
         view.turnEndsInMs = turnAt && this.roomStatus() === 'playing' ? Math.max(0, turnAt - Date.now()) : null
         return view
     }
@@ -742,13 +754,19 @@ export class GameRoomDO {
                 return Response.json(!!(await this.ctx.storage.get('room')))
 
             case '/activate': {
-                const body = await req.json<{ code: string; hostUserId: string; stackingMode?: string; isPublic?: boolean }>()
+                const body = await req.json<{ code: string; hostUserId: string; stackingMode?: string; isPublic?: boolean; ruleset?: string; maxPlayers?: number }>()
+                const isPublic = !!body.isPublic
+                const ruleset = !isPublic && isRuleset(body.ruleset) ? body.ruleset : 'no_mercy'
+                const maxPlayers = isPublic ? PUBLIC_SEATS : (typeof body.maxPlayers === 'number' ? body.maxPlayers : (ruleset === 'classic' ? CLASSIC_MAX_PLAYERS : MAX_PLAYERS))
                 const room: RoomRecord = {
                     code: body.code, createdAt: Date.now(), hostUserId: body.hostUserId,
-                    stackingMode: isStackingMode(body.stackingMode) ? body.stackingMode : 'official', isPublic: !!body.isPublic,
+                    stackingMode: isStackingMode(body.stackingMode) ? body.stackingMode : 'official',
+                    ruleset,
+                    maxPlayers,
+                    isPublic,
                 }
                 await this.ctx.storage.put('room', room)
-                this.roomIsPublic = !!body.isPublic
+                this.roomIsPublic = isPublic
                 await this.touchGc()
                 return new Response('ok')
             }
@@ -852,6 +870,7 @@ export class GameRoomDO {
                 isPublic: room.isPublic,
                 phase: this.roomStatus(),
                 now: Date.now(),
+                maxPlayers: room.maxPlayers,
             })
             if (!verdict.seat) {
                 this.send(ws, { t: 'error', code: 'room-full' })
@@ -1068,6 +1087,10 @@ export class GameRoomDO {
                 }
                 const mode = isStackingMode(msg.stackingMode) ? msg.stackingMode
                     : isStackingMode(roomRec.stackingMode) ? roomRec.stackingMode : 'official'
+                const ruleset = !roomRec.isPublic && isRuleset((msg as { ruleset?: unknown }).ruleset)
+                    ? ((msg as { ruleset?: 'no_mercy' | 'classic' }).ruleset ?? roomRec.ruleset ?? 'no_mercy')
+                    : (roomRec.ruleset ?? 'no_mercy')
+                const maxPlayers = roomRec.isPublic ? PUBLIC_SEATS : (ruleset === 'classic' ? CLASSIC_MAX_PLAYERS : MAX_PLAYERS)
                 if (roomRec.isPublic) {
                     // Only from the lounge: dealing over a result screen would
                     // skip the return to the table and its seat clean-up.
@@ -1093,14 +1116,16 @@ export class GameRoomDO {
                         return
                     }
                     if (next.at === t.startAt) return
-                    if (roomRec.stackingMode !== mode) await this.ctx.storage.put('room', { ...roomRec, stackingMode: mode })
+                    if (roomRec.stackingMode !== mode || roomRec.ruleset !== ruleset || roomRec.maxPlayers !== maxPlayers) {
+                        await this.ctx.storage.put('room', { ...roomRec, stackingMode: mode, ruleset, maxPlayers })
+                    }
                     t.startAt = next.at
                     await this.putTimers(t)
-                    await this.broadcastPresence()
+                    await this.broadcastPresence(await this.ctx.storage.get<Record<string, RosterEntry>>('roster') ?? {})
                     return
                 }
                 // A rematch from the result screen deals at once.
-                if (!(await this.dealPrivate(mode))) this.send(ws, { t: 'error', code: 'need-players' })
+                if (!(await this.dealPrivate(mode, ruleset))) this.send(ws, { t: 'error', code: 'need-players' })
                 return
             }
 

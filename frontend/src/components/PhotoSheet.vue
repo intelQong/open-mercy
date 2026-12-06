@@ -84,6 +84,25 @@
             </button>
           </template>
 
+          <section v-if="isCustomAvatarOwner && !photo" class="ps-exclusive" aria-label="Exclusive avatars">
+            <span class="ps-preview-label">Exclusive avatars</span>
+            <div class="ps-ex-grid">
+              <button
+                v-for="id in CUSTOM_AVATAR_IDS"
+                :key="id"
+                type="button"
+                class="ps-ex"
+                :class="{ 'ps-ex--on': equipped === id }"
+                :aria-pressed="equipped === id"
+                :aria-label="id"
+                :disabled="busy"
+                @click="equip(equipped === id ? null : id)"
+              >
+                <img :src="customAvatarUrl(id)!" alt="" />
+              </button>
+            </div>
+          </section>
+
           <p v-if="error" class="ps-error" role="alert">{{ error }}</p>
           <p class="ps-fine">Everyone at your table and on your profile sees this. Saved small and square.</p>
           <input ref="fileEl" type="file" accept="image/*" class="ps-file" @change="onFile" />
@@ -100,7 +119,7 @@ import Avatar from './Avatar.vue'
 import { useInertApp } from '../composables/useInertApp'
 import { useAuthStore } from '../stores/authStore'
 import { useBadges } from '../composables/useBadges'
-import { avatarUrlFor, removeAvatar, uploadAvatar } from '../composables/useAvatars'
+import { CUSTOM_AVATAR_IDS, avatarUrlFor, checkCustomAvatarOwner, customAvatarUrl, equipCustomAvatar, isCustomAvatarOwner, removeAvatar, uploadAvatar } from '../composables/useAvatars'
 import { closePhotoSheet } from '../composables/usePhotoSheet'
 import { cropRect } from '../utils/avatar'
 import { track } from '../utils/analytics'
@@ -125,7 +144,8 @@ const authStore = useAuthStore()
 const uid = computed(() => authStore.user?.id ?? null)
 const name = computed(() => authStore.profile?.username ?? '')
 const isGuest = computed(() => authStore.isAnonymous)
-const hasPhoto = computed(() => !!avatarUrlFor(uid.value))
+// An equipped bundled avatar is not an uploaded photo, so it gets no Remove.
+const hasPhoto = computed(() => !!avatarUrlFor(uid.value) && !equipped.value)
 
 const { badges, fetchBadges } = useBadges()
 const mine = computed(() => (uid.value ? badges.value[uid.value] : undefined))
@@ -151,7 +171,22 @@ onMounted(() => {
     overlayEl.value?.focus()
   }
   if (uid.value) void fetchBadges([uid.value])
+  if (!isGuest.value) void checkCustomAvatarOwner()
 })
+
+/** Which bundled avatar is on, read back from the url so there is one source. */
+const equipped = computed(() => CUSTOM_AVATAR_IDS.find(id => customAvatarUrl(id) === avatarUrlFor(uid.value)) ?? null)
+
+async function equip(id: string | null) {
+  if (!uid.value || busy.value) return
+  busy.value = true
+  error.value = ''
+  const res = await equipCustomAvatar(uid.value, id)
+  if (!unmounted) {
+    busy.value = false
+    if (res.error) error.value = res.error
+  }
+}
 
 onBeforeUnmount(() => {
   unmounted = true
@@ -574,6 +609,39 @@ async function remove() {
 }
 .ps-link--danger {
   color: #ff5a5a;
+}
+
+.ps-exclusive {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+}
+.ps-ex-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+.ps-ex {
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.ps-ex img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: block;
+}
+.ps-ex--on {
+  border-color: #ffcc00;
+}
+.ps-ex:focus-visible {
+  outline: 2px solid #ffcc00;
+  outline-offset: 2px;
 }
 
 .ps-error {
