@@ -2,18 +2,21 @@
 -- avatars.sql and avatar-versions.sql. Additive and re-runnable.
 --
 -- The pictures ship with the app (frontend/src/assets/custom-avatars/), so a
--- profile only stores the file's name. Everyone can see it; only an email in
--- owner_emails can set it, and the trigger enforces that, not the client.
+-- profile only stores the file's name. Everyone can see it; only a user in
+-- owner_users can set it, and the trigger enforces that, not the client.
 
--- Keyed on email, not user id, so the owner can be named before they sign up.
--- Only a confirmed email counts: an unconfirmed sign-up cannot claim it.
-drop table if exists public.owner_users; -- the first, id-keyed version
-create table if not exists public.owner_emails (
-    email text primary key check (email = lower(email))
+-- Keyed on the user id, which never changes; an email can. The login is
+-- resolved to its id once, here, so it has to exist before this runs
+-- (scripts/add-player.mjs). Another owner: add their id by hand.
+drop table if exists public.owner_emails; -- the email-keyed version
+create table if not exists public.owner_users (
+    user_id uuid primary key references auth.users (id) on delete cascade
 );
-alter table public.owner_emails enable row level security;
-revoke all on table public.owner_emails from anon, authenticated;
-insert into public.owner_emails (email) values ('intelqong@icloud.com') on conflict do nothing;
+alter table public.owner_users enable row level security;
+revoke all on table public.owner_users from anon, authenticated;
+insert into public.owner_users (user_id)
+select id from auth.users where email = 'niloy@players.open-mercy.local'
+on conflict do nothing;
 
 create or replace function public.is_custom_avatar_owner()
 returns boolean
@@ -22,10 +25,7 @@ stable
 security definer
 set search_path = public
 as $$
-    select exists (
-        select 1 from auth.users u join public.owner_emails o on o.email = lower(u.email)
-        where u.id = auth.uid() and u.email_confirmed_at is not null
-    );
+    select exists (select 1 from public.owner_users where user_id = auth.uid());
 $$;
 grant execute on function public.is_custom_avatar_owner() to authenticated;
 
