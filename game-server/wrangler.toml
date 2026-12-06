@@ -27,8 +27,8 @@ new_sqlite_classes = ["GameRoomDO"]
 # without them /health reports voice:false and voice-join answers
 # voice-unavailable.
 [vars]
-SUPABASE_URL = "https://djzqoccutacfueuadflw.supabase.co"
-SUPABASE_ANON_KEY = "sb_publishable_YcRHugf7xAe9xGCquvAxyQ_85sBcPsi"
+SUPABASE_URL = "https://edicyodcsjefqnyqwifb.supabase.co"
+SUPABASE_ANON_KEY = "sb_publishable_KDXaI2GUu7QWaSrU_5pRNQ_BwAolRe9"
 REALTIMEKIT_ACCOUNT_ID = "1d8c38c6c9efdd5a2d4bf620eb058f9d"
 REALTIMEKIT_PRESET = "group_call_participant"
 REALTIMEKIT_HOST_PRESET = "group_call_host"

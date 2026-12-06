@@ -141,3 +141,14 @@ select
         where not exists (select 1 from public.profiles p where p.id = u.id)
           and not (u.is_anonymous or u.email_confirmed_at is not null or u.confirmed_at is not null)
     ) as unconfirmed_held_back;
+
+-- The original project attached this in the dashboard; a fresh project needs it here.
+-- Fires on insert (guests) and on confirmation (email sign-ups confirm later).
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+    after insert on auth.users
+    for each row execute function public.create_profile_for_user();
+drop trigger if exists on_auth_user_confirmed on auth.users;
+create trigger on_auth_user_confirmed
+    after update of email_confirmed_at, confirmed_at on auth.users
+    for each row execute function public.create_profile_for_user();

@@ -123,9 +123,16 @@ alter table public.profiles add constraint profiles_card_back_shape
     check (equipped_card_back is null or char_length(equipped_card_back) <= 32) not valid;
 
 -- Database linter: search_path was not pinned on these three.
-alter function public.commit_move(uuid, integer, jsonb, jsonb) set search_path = public, pg_temp;
-alter function public.generate_room_code() set search_path = public, pg_temp;
-alter function public.update_updated_at() set search_path = public, pg_temp;
+-- They only exist on projects made before the Durable Object server.
+do $$
+declare f text;
+begin
+    foreach f in array array['public.commit_move(uuid, integer, jsonb, jsonb)', 'public.generate_room_code()', 'public.update_updated_at()'] loop
+        if to_regprocedure(f) is not null then
+            execute format('alter function %s set search_path = public, pg_temp', f);
+        end if;
+    end loop;
+end $$;
 
 -- A trigger function; nobody should be able to call it over the API.
 revoke execute on function public.create_profile_for_user() from public, anon, authenticated;

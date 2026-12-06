@@ -106,22 +106,6 @@ async function submit() {
     const { error: dbError } = await supabase.from('feedback').insert(payload)
     if (dbError) throw dbError
 
-    fetch('https://formsubmit.co/ajax/shekhaliul44@gmail.com', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        _subject: 'Open Mercy - New feedback',
-        _template: 'box',
-        message: payload.message,
-        reply_to: payload.email || 'no-reply@open-mercy.com',
-        user_id: payload.user_id || 'guest',
-        page: payload.page,
-        user_agent: payload.user_agent,
-      }),
-    }).catch(() => { /* email is best-effort; supabase is source of truth */ })
 
     submitted.value = true
   } catch (e: any) {
